@@ -1,5 +1,5 @@
 Perdanga Uninstaller: original code by Perdanga Software is licensed under
-the MIT License (see LICENSE-MIT.txt).
+the MIT License (see LICENSE).
 
 This product is based on Bulk-Crap-Uninstaller
 Copyright 2017 Marcin Szeniak (https://github.com/Klocman/Bulk-Crap-Uninstaller).
