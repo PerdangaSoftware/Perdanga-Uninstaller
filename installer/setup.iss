@@ -1,7 +1,7 @@
 #define AppName "Perdanga Uninstaller"
 #define AppVersion "1.0"
 #define AppPublisher "Perdanga Software"
-#define AppURL "https://github.com/perdanger"
+#define AppURL "https://github.com/PerdangaSoftware/Perdanga-Uninstaller"
 #define AppExeName "PerdangaUninstaller.exe"
 
 [Setup]
