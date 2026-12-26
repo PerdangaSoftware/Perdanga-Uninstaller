@@ -1,0 +1,608 @@
+use windows::core::w;
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+use windows::Win32::Graphics::Gdi::{
+    CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, FillRect, GetDC, InvalidateRect, LineTo,
+    MoveToEx, ReleaseDC, RoundRect, SelectObject, SetBkMode, SetDIBitsToDevice, SetTextColor,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
+    DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, HBRUSH, HDC, HFONT, PS_SOLID,
+    TRANSPARENT,
+};
+use windows::Win32::UI::Controls::{
+    SetWindowTheme, DRAWITEMSTRUCT, LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR,
+    ODS_DISABLED, ODS_HOTLIGHT, ODS_SELECTED,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+};
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClientRect, GetWindowTextLengthW, GetWindowTextW, SendMessageW, WM_ERASEBKGND, WM_MOUSEMOVE,
+    WM_PAINT,
+};
+
+const WM_MOUSELEAVE: u32 = 0x02A3;
+const HDM_GETITEMCOUNT: u32 = 0x1200;
+const HDM_GETITEMRECT: u32 = 0x1207;
+
+// Fluent Dark palette (COLORREF = 0x00BBGGRR)
+pub const COLOR_BG: COLORREF = COLORREF(0x001A1614); // #14161A
+pub const COLOR_CARD: COLORREF = COLORREF(0x00241E1B); // #1B1E24
+pub const COLOR_INPUT: COLORREF = COLORREF(0x002E2622); // #22262E
+pub const COLOR_BORDER: COLORREF = COLORREF(0x003D332E); // #2E333D
+pub const COLOR_BORDER_SUB: COLORREF = COLORREF(0x00473C36); // #363C47
+pub const COLOR_BORDER_HOVER: COLORREF = COLORREF(0x0064564E); // #4E5664
+pub const COLOR_BTN_DEFAULT: COLORREF = COLORREF(0x00362E29); // #292E36
+pub const COLOR_BTN_HOVER: COLORREF = COLORREF(0x00463C35); // #353C46
+pub const COLOR_PRIMARY: COLORREF = COLORREF(0x00F58925); // #2589F5
+pub const COLOR_PRIMARY_HOVER: COLORREF = COLORREF(0x00FF993B); // #3B99FF
+pub const COLOR_CYAN: COLORREF = COLORREF(0x00F8BD38); // #38BDF8
+pub const COLOR_TEXT: COLORREF = COLORREF(0x00F5F2F0); // #F0F2F5
+pub const COLOR_TEXT_MUTED: COLORREF = COLORREF(0x00A8998F); // #8F99A8
+pub const COLOR_TEXT_DISABLED: COLORREF = COLORREF(0x006B615A); // #5A616B
+pub const COLOR_DANGER: COLORREF = COLORREF(0x004E3EE0); // #E03E4E
+pub const COLOR_DANGER_HOVER: COLORREF = COLORREF(0x006252F0); // #F05262
+pub const COLOR_WARN: COLORREF = COLORREF(0x003BB5F5); // #F5B53B
+pub const COLOR_SUCCESS: COLORREF = COLORREF(0x0078C846); // #46C878
+pub const COLOR_ROW_ALT: COLORREF = COLORREF(0x0029221E); // #1E2229
+pub const COLOR_ROW_SELECTED: COLORREF = COLORREF(0x005F3A1E); // #1E3A5F
+pub const COLOR_ROW_SELECTED_UNFOCUSED: COLORREF = COLORREF(0x00452D1B); // #1B2D45
+pub const COLOR_HEADER_BG: COLORREF = COLORREF(0x002D2622); // #22262D
+pub const COLOR_HEADER_BORDER: COLORREF = COLORREF(0x00453B35); // #353B45
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ButtonStyle {
+    NavTab { active: bool },
+    Action,
+    Subtle,
+    Toggle { checked: bool },
+    Primary,
+    Danger,
+}
+
+static mut HOVERED_BUTTON: isize = 0;
+
+pub fn is_button_hovered(hwnd: HWND) -> bool {
+    unsafe { HOVERED_BUTTON == hwnd.0 as isize }
+}
+
+pub unsafe fn install_button_hover_subclass(hwnd: HWND) {
+    let _ = SetWindowSubclass(hwnd, Some(button_hover_subclass_proc), 2, 0);
+}
+
+pub unsafe fn install_header_dark_subclass(hwnd_header: HWND) {
+    if !hwnd_header.0.is_null() {
+        let _ = SetWindowSubclass(hwnd_header, Some(header_dark_subclass_proc), 3, 0);
+    }
+}
+
+unsafe extern "system" fn header_dark_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _uid: usize,
+    _ref_data: usize,
+) -> LRESULT {
+    if msg == WM_ERASEBKGND {
+        let hdc = HDC(wparam.0 as *mut _);
+        let mut rect = RECT::default();
+        if GetClientRect(hwnd, &mut rect).is_ok() {
+            fill_header_strip(hdc, rect);
+            return LRESULT(1);
+        }
+    }
+    if msg == WM_PAINT {
+        let res = DefSubclassProc(hwnd, msg, wparam, lparam);
+        let mut client = RECT::default();
+        if GetClientRect(hwnd, &mut client).is_ok() {
+            let count = SendMessageW(hwnd, HDM_GETITEMCOUNT, None, None).0 as i32;
+            let mut max_right = 0i32;
+            for i in 0..count {
+                let mut item_rc = RECT::default();
+                let ok = SendMessageW(
+                    hwnd,
+                    HDM_GETITEMRECT,
+                    Some(WPARAM(i as usize)),
+                    Some(LPARAM(&mut item_rc as *mut _ as isize)),
+                )
+                .0;
+                if ok != 0 && item_rc.right > max_right {
+                    max_right = item_rc.right;
+                }
+            }
+            if max_right < client.right {
+                let hdc = GetDC(Some(hwnd));
+                if !hdc.is_invalid() {
+                    let tail = RECT {
+                        left: max_right,
+                        top: client.top,
+                        right: client.right,
+                        bottom: client.bottom,
+                    };
+                    fill_header_strip(hdc, tail);
+                    ReleaseDC(Some(hwnd), hdc);
+                }
+            }
+        }
+        return res;
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+unsafe fn fill_header_strip(hdc: HDC, rect: RECT) {
+    let brush = CreateSolidBrush(COLOR_HEADER_BG);
+    FillRect(hdc, &rect, brush);
+    let _ = DeleteObject(brush.into());
+
+    let pen = CreatePen(PS_SOLID, 1, COLOR_HEADER_BORDER);
+    let old_pen = SelectObject(hdc, pen.into());
+    let _ = MoveToEx(hdc, rect.left, rect.bottom - 1, None);
+    let _ = LineTo(hdc, rect.right, rect.bottom - 1);
+    SelectObject(hdc, old_pen);
+    let _ = DeleteObject(pen.into());
+}
+
+pub unsafe fn draw_indeterminate_progress(hdc: HDC, rect: RECT, phase: i32, dpi: u32) {
+    let w = rect.right - rect.left;
+    let h = rect.bottom - rect.top;
+    if w <= 24 || h <= 0 {
+        return;
+    }
+
+    let radius = h.max(2);
+    draw_rounded_card(hdc, rect, COLOR_BORDER, COLOR_BORDER, radius);
+
+    let bar_w = ((w as f32) * 0.32).round() as i32;
+    let bar_w = bar_w.clamp(28, (w - 8).max(28));
+    let travel = (w - bar_w).max(1) as f32;
+
+    let t = (phase as f32 * 0.085).sin() * 0.5 + 0.5;
+    let pos = (t * travel).round() as i32;
+    let fill_rect = RECT {
+        left: rect.left + pos,
+        top: rect.top,
+        right: (rect.left + pos + bar_w).min(rect.right),
+        bottom: rect.bottom,
+    };
+    let accent = if dpi >= 96 { COLOR_PRIMARY } else { COLOR_PRIMARY };
+    draw_rounded_card(hdc, fill_rect, accent, accent, radius);
+}
+
+pub unsafe fn draw_search_icon(hdc: HDC, search_rect: RECT, dpi: u32) {
+    let size = ((16.0 * (dpi as f32 / 96.0)).round() as i32).clamp(14, 48);
+    let s = size as usize;
+    let sf = size as f32;
+
+    let bg_r = (COLOR_INPUT.0 & 0xFF) as f32;
+    let bg_g = ((COLOR_INPUT.0 >> 8) & 0xFF) as f32;
+    let bg_b = ((COLOR_INPUT.0 >> 16) & 0xFF) as f32;
+
+    let fg_r = 156.0f32;
+    let fg_g = 166.0f32;
+    let fg_b = 181.0f32;
+
+    let cx = sf * 0.41;
+    let cy = sf * 0.41;
+    let radius = sf * 0.27;
+    let ring_half_w = (sf * 0.052).max(0.75);
+
+    let ax = cx + radius * 0.7071;
+    let ay = cy + radius * 0.7071;
+    let bx = sf * 0.85;
+    let by = sf * 0.85;
+    let abx = bx - ax;
+    let aby = by - ay;
+    let ab_len2 = (abx * abx + aby * aby).max(1e-5);
+    let handle_half_w = (sf * 0.058).max(0.85);
+
+    let mut bgra = vec![0u8; s * s * 4];
+    for y in 0..s {
+        let py = y as f32 + 0.5;
+        for x in 0..s {
+            let px = x as f32 + 0.5;
+
+            let d_ring = ((px - cx).hypot(py - cy) - radius).abs() - ring_half_w;
+            let t = (((px - ax) * abx + (py - ay) * aby) / ab_len2).clamp(0.0, 1.0);
+            let hx = ax + abx * t;
+            let hy = ay + aby * t;
+            let d_handle = (px - hx).hypot(py - hy) - handle_half_w;
+
+            let dist = d_ring.min(d_handle);
+            let alpha = (0.55 - dist).clamp(0.0, 1.0);
+
+            let dst = (y * s + x) * 4;
+            bgra[dst] = (bg_b + (fg_b - bg_b) * alpha).round().clamp(0.0, 255.0) as u8;
+            bgra[dst + 1] = (bg_g + (fg_g - bg_g) * alpha).round().clamp(0.0, 255.0) as u8;
+            bgra[dst + 2] = (bg_r + (fg_r - bg_r) * alpha).round().clamp(0.0, 255.0) as u8;
+            bgra[dst + 3] = 255;
+        }
+    }
+
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: size,
+            biHeight: -size,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    let left = search_rect.left + ((10.0 * (dpi as f32 / 96.0)).round() as i32);
+    let top = (search_rect.top + search_rect.bottom - size) / 2;
+
+    SetDIBitsToDevice(
+        hdc,
+        left,
+        top,
+        size as u32,
+        size as u32,
+        0,
+        0,
+        0,
+        size as u32,
+        bgra.as_ptr() as *const _,
+        &bmi,
+        DIB_RGB_COLORS,
+    );
+}
+
+pub unsafe fn draw_modal_summary_card(
+    hdc: HDC,
+    rect: RECT,
+    heading: &str,
+    detail: &str,
+    font_title: HFONT,
+    font_body: HFONT,
+    dpi: u32,
+    accent: COLORREF,
+) {
+    let pad_x = (28 * dpi as i32) / 96;
+    let pad_y = (28 * dpi as i32) / 96;
+    let heading_h = (30 * dpi as i32) / 96;
+    let gap = (10 * dpi as i32) / 96;
+
+    SetBkMode(hdc, TRANSPARENT);
+
+    let mut heading_w: Vec<u16> = heading.encode_utf16().collect();
+    if !heading_w.is_empty() {
+        let old_font = SelectObject(hdc, font_title.into());
+        SetTextColor(hdc, accent);
+        let mut r = RECT {
+            left: rect.left + pad_x,
+            top: rect.top + pad_y,
+            right: rect.right - pad_x,
+            bottom: rect.top + pad_y + heading_h,
+        };
+        DrawTextW(hdc, &mut heading_w, &mut r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        SelectObject(hdc, old_font);
+    }
+
+    let mut detail_w: Vec<u16> = detail.encode_utf16().collect();
+    if !detail_w.is_empty() {
+        let old_font = SelectObject(hdc, font_body.into());
+        SetTextColor(hdc, COLOR_TEXT_MUTED);
+        let mut r = RECT {
+            left: rect.left + pad_x,
+            top: rect.top + pad_y + heading_h + gap,
+            right: rect.right - pad_x,
+            bottom: rect.bottom - pad_y,
+        };
+        DrawTextW(hdc, &mut detail_w, &mut r, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+        SelectObject(hdc, old_font);
+    }
+}
+
+unsafe extern "system" fn button_hover_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _uid: usize,
+    _ref_data: usize,
+) -> LRESULT {
+    match msg {
+        WM_MOUSEMOVE => {
+            if HOVERED_BUTTON != hwnd.0 as isize {
+                HOVERED_BUTTON = hwnd.0 as isize;
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                let _ = TrackMouseEvent(&mut tme);
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+        }
+        WM_MOUSELEAVE => {
+            if HOVERED_BUTTON == hwnd.0 as isize {
+                HOVERED_BUTTON = 0;
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+        }
+        _ => {}
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+pub unsafe fn enable_dark_title_bar(hwnd: HWND) {
+    let dark: i32 = 1;
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_USE_IMMERSIVE_DARK_MODE,
+        &dark as *const _ as *const _,
+        std::mem::size_of::<i32>() as u32,
+    );
+}
+
+pub unsafe fn apply_dark_listview_theme(hwnd_list: HWND, hwnd_header: HWND) {
+    let _ = SetWindowTheme(hwnd_list, w!("DarkMode_Explorer"), None);
+    if !hwnd_header.0.is_null() {
+        let _ = SetWindowTheme(hwnd_header, w!("DarkMode_ItemsView"), None);
+    }
+    SendMessageW(
+        hwnd_list,
+        LVM_SETBKCOLOR,
+        None,
+        Some(LPARAM(COLOR_CARD.0 as isize)),
+    );
+    SendMessageW(
+        hwnd_list,
+        LVM_SETTEXTBKCOLOR,
+        None,
+        Some(LPARAM(COLOR_CARD.0 as isize)),
+    );
+    SendMessageW(
+        hwnd_list,
+        LVM_SETTEXTCOLOR,
+        None,
+        Some(LPARAM(COLOR_TEXT.0 as isize)),
+    );
+}
+
+pub unsafe fn draw_rounded_card(
+    hdc: HDC,
+    rect: RECT,
+    fill: COLORREF,
+    border: COLORREF,
+    radius: i32,
+) {
+    let brush = CreateSolidBrush(fill);
+    let pen = CreatePen(PS_SOLID, 1, border);
+    let old_brush = SelectObject(hdc, brush.into());
+    let old_pen = SelectObject(hdc, pen.into());
+    let _ = RoundRect(
+        hdc,
+        rect.left,
+        rect.top,
+        rect.right,
+        rect.bottom,
+        radius,
+        radius,
+    );
+    SelectObject(hdc, old_brush);
+    SelectObject(hdc, old_pen);
+    let _ = DeleteObject(brush.into());
+    let _ = DeleteObject(pen.into());
+}
+
+pub unsafe fn draw_header_cell(
+    hdc: HDC,
+    rect: RECT,
+    title: &str,
+    font: HFONT,
+    align_right: bool,
+    is_sorted: bool,
+    dpi: u32,
+) {
+    let bg_brush = CreateSolidBrush(COLOR_HEADER_BG);
+    FillRect(hdc, &rect, bg_brush);
+    let _ = DeleteObject(bg_brush.into());
+
+    let pen = CreatePen(PS_SOLID, 1, COLOR_HEADER_BORDER);
+    let old_pen = SelectObject(hdc, pen.into());
+    let _ = MoveToEx(hdc, rect.left, rect.bottom - 1, None);
+    let _ = LineTo(hdc, rect.right, rect.bottom - 1);
+    let div_x = (rect.right - 2).max(rect.left);
+    let _ = MoveToEx(hdc, div_x, rect.top, None);
+    let _ = LineTo(hdc, div_x, rect.bottom - 1);
+    SelectObject(hdc, old_pen);
+    let _ = DeleteObject(pen.into());
+
+    let mut wide: Vec<u16> = title.encode_utf16().collect();
+    if !wide.is_empty() {
+        let old_font = SelectObject(hdc, font.into());
+        SetBkMode(hdc, TRANSPARENT);
+        SetTextColor(hdc, if is_sorted { COLOR_CYAN } else { COLOR_TEXT });
+        let pad_x = (10 * dpi as i32) / 96;
+        let mut text_rect = rect;
+        text_rect.left += pad_x;
+        text_rect.right -= pad_x;
+        let align = if align_right { DT_RIGHT } else { DT_LEFT };
+        DrawTextW(
+            hdc,
+            &mut wide,
+            &mut text_rect,
+            align | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
+        SelectObject(hdc, old_font);
+    }
+}
+
+pub unsafe fn draw_button(
+    dis: &DRAWITEMSTRUCT,
+    style: ButtonStyle,
+    font: HFONT,
+    dpi: u32,
+    parent_bg: COLORREF,
+) {
+    let hdc = dis.hDC;
+    let rect = dis.rcItem;
+
+    let bg_brush = CreateSolidBrush(parent_bg);
+    FillRect(hdc, &rect, HBRUSH(bg_brush.0));
+    let _ = DeleteObject(bg_brush.into());
+
+    let disabled = (dis.itemState.0 & ODS_DISABLED.0) != 0;
+    let pressed = (dis.itemState.0 & ODS_SELECTED.0) != 0;
+    let hot = !disabled && (is_button_hovered(dis.hwndItem) || (dis.itemState.0 & ODS_HOTLIGHT.0) != 0);
+
+    let r_tab = (8 * dpi as i32) / 96;
+    let r_btn = (7 * dpi as i32) / 96;
+
+    let (fill, border, text_color, radius, accent_bar) = match style {
+        ButtonStyle::NavTab { active } => {
+            let fill = if active {
+                COLOR_BTN_DEFAULT
+            } else if hot {
+                COLOR_INPUT
+            } else {
+                COLOR_BG
+            };
+            let border = if active {
+                COLOR_BORDER_HOVER
+            } else if hot {
+                COLOR_BORDER_SUB
+            } else {
+                COLOR_BG
+            };
+            let text = if active {
+                COLOR_TEXT
+            } else if hot {
+                COLOR_TEXT
+            } else {
+                COLOR_TEXT_MUTED
+            };
+            (fill, border, text, r_tab, active)
+        }
+        ButtonStyle::Action => {
+            let fill = if disabled {
+                COLOR_INPUT
+            } else if pressed || hot {
+                COLOR_BTN_HOVER
+            } else {
+                COLOR_BTN_DEFAULT
+            };
+            let border = if disabled {
+                COLOR_BORDER
+            } else if hot {
+                COLOR_BORDER_HOVER
+            } else {
+                COLOR_BORDER_SUB
+            };
+            let text = if disabled { COLOR_TEXT_DISABLED } else { COLOR_TEXT };
+            (fill, border, text, r_btn, false)
+        }
+        ButtonStyle::Subtle => {
+            let fill = if disabled {
+                parent_bg
+            } else if pressed || hot {
+                COLOR_BTN_HOVER
+            } else {
+                parent_bg
+            };
+            let border = if hot && !disabled { COLOR_BORDER_SUB } else { fill };
+            let text = if disabled {
+                COLOR_TEXT_DISABLED
+            } else if hot {
+                COLOR_TEXT
+            } else {
+                COLOR_TEXT_MUTED
+            };
+            (fill, border, text, r_btn, false)
+        }
+        ButtonStyle::Toggle { checked } => {
+            let fill = if disabled {
+                COLOR_INPUT
+            } else if checked {
+                COLOR_ROW_SELECTED
+            } else if hot {
+                COLOR_BTN_HOVER
+            } else {
+                COLOR_INPUT
+            };
+            let border = if checked && !disabled {
+                COLOR_PRIMARY
+            } else if hot && !disabled {
+                COLOR_BORDER_HOVER
+            } else {
+                COLOR_BORDER_SUB
+            };
+            let text = if disabled {
+                COLOR_TEXT_DISABLED
+            } else if checked {
+                COLOR_CYAN
+            } else {
+                COLOR_TEXT_MUTED
+            };
+            (fill, border, text, r_btn, false)
+        }
+        ButtonStyle::Primary => {
+            let fill = if disabled {
+                COLOR_INPUT
+            } else if pressed || hot {
+                COLOR_PRIMARY_HOVER
+            } else {
+                COLOR_PRIMARY
+            };
+            let border = if disabled { COLOR_BORDER } else { fill };
+            let text = if disabled { COLOR_TEXT_DISABLED } else { COLOR_TEXT };
+            (fill, border, text, r_btn, false)
+        }
+        ButtonStyle::Danger => {
+            let fill = if disabled {
+                COLOR_INPUT
+            } else if pressed || hot {
+                COLOR_DANGER_HOVER
+            } else {
+                COLOR_DANGER
+            };
+            let border = if disabled { COLOR_BORDER } else { fill };
+            let text = if disabled { COLOR_TEXT_DISABLED } else { COLOR_TEXT };
+            (fill, border, text, r_btn, false)
+        }
+    };
+
+    draw_rounded_card(hdc, rect, fill, border, radius);
+
+    if accent_bar {
+        let bar_h = ((2 * dpi as i32) / 96).max(2);
+        let inset = (14 * dpi as i32) / 96;
+        let bar_rect = RECT {
+            left: rect.left + inset,
+            top: rect.bottom - bar_h - 1,
+            right: rect.right - inset,
+            bottom: rect.bottom - 1,
+        };
+        if bar_rect.right > bar_rect.left {
+            let accent_brush = CreateSolidBrush(COLOR_PRIMARY);
+            FillRect(hdc, &bar_rect, accent_brush);
+            let _ = DeleteObject(accent_brush.into());
+        }
+    }
+
+    let len = GetWindowTextLengthW(dis.hwndItem);
+    if len > 0 {
+        let mut buf = vec![0u16; (len + 1) as usize];
+        let copied = GetWindowTextW(dis.hwndItem, &mut buf);
+        let old_font = SelectObject(hdc, font.into());
+        SetBkMode(hdc, TRANSPARENT);
+        SetTextColor(hdc, text_color);
+        let pad_x = (8 * dpi as i32) / 96;
+        let mut text_rect = rect;
+        text_rect.left += pad_x;
+        text_rect.right -= pad_x;
+        DrawTextW(
+            hdc,
+            &mut buf[..copied as usize],
+            &mut text_rect,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
+        SelectObject(hdc, old_font);
+    }
+}
