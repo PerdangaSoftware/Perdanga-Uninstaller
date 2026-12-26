@@ -12,9 +12,22 @@
 
 ## Features
 
-- **Native Win32 UI:** Dark interface, live search, category tabs.
-- **Uninstall:** Batch removal with process-tree waiting.
+- **Native Win32 UI:** Dark interface, live search, category tabs (`Apps`, `Windows`, `Drivers`, `Components`).
+- **Uninstall:** Batch removal with process-tree waiting and optional System Restore point creation.
 - **Leftovers:** Registry and file cleanup after uninstall.
+
+## Build from Source
+
+Requires Rust toolchain, .NET 8 SDK, and Inno Setup 6 (optional).
+
+```powershell
+.\build.ps1              # build binaries, run tests, and create installer
+.\build.ps1 -SkipInstaller
+```
+
+## Architecture
+
+See [arch.md](arch.md) for the application architecture and build layout.
 
 ## License
 
