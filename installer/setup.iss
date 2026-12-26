@@ -60,7 +60,8 @@ Source: "..\release\PerdangaBridge.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\release\StoreAppHelper.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\ico\perdanga_uninstaller.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "..\assets\logo\perdanga_uninstaller.png"; DestDir: "{app}\assets"; Flags: ignoreversion
-Source: "..\Licence.txt"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\LICENSE-MIT.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\Licence.txt"; DestDir: "{app}"; DestName: "LICENSE-APACHE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\assets\perdanga_uninstaller.ico"
@@ -72,7 +73,8 @@ Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait po
 
 [UninstallDelete]
 Type: files; Name: "{app}\InfoCache.xml"
-Type: files; Name: "{app}\LICENSE.txt"
+Type: files; Name: "{app}\LICENSE-MIT.txt"
+Type: files; Name: "{app}\LICENSE-APACHE.txt"
 Type: filesandordirs; Name: "{app}\assets"
 
 [Code]
