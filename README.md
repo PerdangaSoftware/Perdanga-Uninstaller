@@ -4,6 +4,8 @@
   <p><i>A clean, native Windows uninstaller.</i></p>
 </div>
 
+Built on [Bulk-Crap-Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller).
+
 <div align="center">
   <a href="assets/screenshots/PerdangaUninstaller.png">
     <img src="assets/screenshots/PerdangaUninstaller.png" alt="Perdanga Uninstaller Interface" width="100%">
