@@ -4,8 +4,6 @@
   <p><i>A clean, native Windows uninstaller.</i></p>
 </div>
 
-Built on [Bulk-Crap-Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller).
-
 <div align="center">
   <a href="assets/screenshots/PerdangaUninstaller.png">
     <img src="assets/screenshots/PerdangaUninstaller.png" alt="Perdanga Uninstaller Interface" width="100%">
@@ -25,3 +23,5 @@ A hidden background helper built as a single-file .NET 8 / C# console app on top
 ## License
 
 Original code: **MIT** (`LICENSE`). Upstream-based components: **Apache-2.0** (`THIRD-PARTY-LICENSES.txt`).
+
+<p align="center"><i>Built on <a href="https://github.com/Klocman/Bulk-Crap-Uninstaller">Bulk-Crap-Uninstaller</a>.</i></p>
