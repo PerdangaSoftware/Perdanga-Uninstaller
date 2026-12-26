@@ -1,7 +1,6 @@
 /native-ui/target/
 /release/
 /dist/
-/Bulk-Crap-Uninstaller/
 bin/
 obj/
 .vs/
@@ -9,6 +8,7 @@ obj/
 .idea/
 __pycache__/
 InfoCache.xml
+desktop.ini
 *.exe
 *.pdb
 *.msi

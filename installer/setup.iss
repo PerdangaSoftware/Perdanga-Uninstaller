@@ -50,6 +50,8 @@ english.CreateDesktopIcon=Create a &desktop shortcut
 russian.CreateDesktopIcon=Создать значок на &рабочем столе
 english.LaunchApp=Launch {#AppName}
 russian.LaunchApp=Запустить {#AppName}
+english.DotNetMissing=.NET 8 Desktop Runtime (x64) was not found. Perdanga Uninstaller requires it to run.%n%nContinue installation anyway?
+russian.DotNetMissing=Не найден .NET 8 Desktop Runtime (x64), необходимый для работы Perdanga Uninstaller.%n%nПродолжить установку?
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -210,4 +212,34 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
     KillRunningProcesses;
+end;
+
+function HasDotNet8Desktop: Boolean;
+var
+  FindRec: TFindRec;
+  SearchPath: String;
+begin
+  Result := False;
+  SearchPath := ExpandConstant('{commonpf64}\dotnet\shared\Microsoft.WindowsDesktop.App\8.*');
+  if FindFirst(SearchPath, FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+        begin
+          Result := True;
+          Break;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  if not HasDotNet8Desktop then
+    Result := MsgBox(CustomMessage('DotNetMissing'), mbConfirmation, MB_YESNO) = IDYES;
 end;

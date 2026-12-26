@@ -97,7 +97,7 @@ unsafe fn create_modal_listview(parent: HWND, id: usize, font: windows::Win32::G
         hwnd_list,
         LVM_SETIMAGELIST,
         Some(WPARAM(LVSIL_SMALL as usize)),
-        Some(LPARAM(img_list.0 as isize)),
+        Some(LPARAM(img_list.0)),
     );
     (hwnd_list, hwnd_header)
 }
@@ -996,8 +996,8 @@ pub unsafe extern "system" fn modal_wnd_proc(
                                 state.file_leftovers.push(item);
                             }
                         }
-                        state.file_leftovers.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
-                        state.registry_leftovers.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
+                        state.file_leftovers.sort_by_key(|a| a.path.to_lowercase());
+                        state.registry_leftovers.sort_by_key(|a| a.path.to_lowercase());
 
                         state.total_folders = if resp.total_folders > 0 || resp.total_files > 0 {
                             resp.total_folders
@@ -1140,7 +1140,7 @@ pub unsafe extern "system" fn modal_wnd_proc(
             LRESULT(0)
         }
         WM_COMMAND => {
-            let id = (wparam.0 & 0xFFFF) as usize;
+            let id = wparam.0 & 0xFFFF;
             if !ptr.is_null() {
                 let state = &mut *ptr;
                 match id {
@@ -1421,7 +1421,7 @@ unsafe fn set_all_checked(hwnd_list: HWND, count: usize, checked: bool) {
 unsafe fn collect_checked_leftover_ids(hwnd_list: HWND, items: &[LeftoverItem]) -> Vec<String> {
     let count = SendMessageW(hwnd_list, LVM_GETITEMCOUNT, Some(WPARAM(0)), Some(LPARAM(0))).0 as usize;
     let mut selected = Vec::new();
-    for i in 0..count.min(items.len()) {
+    for (i, item) in items.iter().enumerate().take(count.min(items.len())) {
         let state = SendMessageW(
             hwnd_list,
             LVM_GETITEMSTATE,
@@ -1430,7 +1430,7 @@ unsafe fn collect_checked_leftover_ids(hwnd_list: HWND, items: &[LeftoverItem]) 
         )
         .0 as u32;
         if ((state >> 12) & 0xF) == 2 {
-            selected.push(items[i].id.clone());
+            selected.push(item.id.clone());
         }
     }
     selected

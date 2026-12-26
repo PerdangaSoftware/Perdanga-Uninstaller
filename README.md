@@ -16,10 +16,6 @@
 - **Uninstall:** Batch removal with process-tree waiting.
 - **Leftovers:** Registry and file cleanup after uninstall.
 
-## PerdangaBridge.exe
-
-A hidden background helper built as a single-file .NET 8 / C# console app on top of `UninstallTools`. The Rust UI sends it JSON commands via stdin; it lists installed apps, runs their uninstallers, waits for them, and cleans up leftovers, streaming progress back to stdout. Requires the .NET 8 Desktop runtime.
-
 ## License
 
 Original code: **MIT** (`LICENSE`). Upstream-based components: **Apache-2.0** (`THIRD-PARTY-LICENSES.txt`).

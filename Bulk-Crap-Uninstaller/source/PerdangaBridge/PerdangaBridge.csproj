@@ -1,0 +1,18 @@
+<!-- Modified by Perdanga Software: Company/Copyright metadata overridden for Perdanga Uninstaller (Apache-2.0). -->
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<RootNamespace>PerdangaBridge</RootNamespace>
+		<AssemblyName>PerdangaBridge</AssemblyName>
+		<StartupObject>PerdangaBridge.Program</StartupObject>
+		<ApplicationManifest>app.manifest</ApplicationManifest>
+		<PublishSingleFile>true</PublishSingleFile>
+		<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+		<Company>Perdanga Software</Company>
+		<Copyright>Copyright 2026 Perdanga Software (Apache-2.0)</Copyright>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\UninstallTools\UninstallTools.csproj" />
+	</ItemGroup>
+</Project>

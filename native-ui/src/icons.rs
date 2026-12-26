@@ -146,18 +146,24 @@ fn add_fallback_badge_to_image_list(
     }
 }
 
+fn bgra_v5_header(size: i32) -> BITMAPV5HEADER {
+    BITMAPV5HEADER {
+        bV5Size: std::mem::size_of::<BITMAPV5HEADER>() as u32,
+        bV5Width: size,
+        bV5Height: -size,
+        bV5Planes: 1,
+        bV5BitCount: 32,
+        bV5Compression: BI_BITFIELDS,
+        bV5RedMask: 0x00FF_0000,
+        bV5GreenMask: 0x0000_FF00,
+        bV5BlueMask: 0x0000_00FF,
+        bV5AlphaMask: 0xFF00_0000,
+        ..Default::default()
+    }
+}
+
 unsafe fn create_badge_hicon_with_letter(bgra_base: &[u8], size: i32, letter: &str) -> Option<HICON> {
-    let mut header = BITMAPV5HEADER::default();
-    header.bV5Size = std::mem::size_of::<BITMAPV5HEADER>() as u32;
-    header.bV5Width = size;
-    header.bV5Height = -size;
-    header.bV5Planes = 1;
-    header.bV5BitCount = 32;
-    header.bV5Compression = BI_BITFIELDS;
-    header.bV5RedMask = 0x00FF_0000;
-    header.bV5GreenMask = 0x0000_FF00;
-    header.bV5BlueMask = 0x0000_00FF;
-    header.bV5AlphaMask = 0xFF00_0000;
+    let header = bgra_v5_header(size);
 
     let screen_dc = GetDC(None);
     let mem_dc = CreateCompatibleDC(Some(screen_dc));
@@ -292,17 +298,7 @@ fn resize_rgba_to_bgra_bilinear(rgba: &[u8], src_w: usize, src_h: usize, dst_siz
 }
 
 unsafe fn create_hicon_from_bgra(bgra: &[u8], size: i32) -> Option<HICON> {
-    let mut header = BITMAPV5HEADER::default();
-    header.bV5Size = std::mem::size_of::<BITMAPV5HEADER>() as u32;
-    header.bV5Width = size;
-    header.bV5Height = -size;
-    header.bV5Planes = 1;
-    header.bV5BitCount = 32;
-    header.bV5Compression = BI_BITFIELDS;
-    header.bV5RedMask = 0x00FF_0000;
-    header.bV5GreenMask = 0x0000_FF00;
-    header.bV5BlueMask = 0x0000_00FF;
-    header.bV5AlphaMask = 0xFF00_0000;
+    let header = bgra_v5_header(size);
 
     let screen_dc = GetDC(None);
     let mem_dc = CreateCompatibleDC(Some(screen_dc));

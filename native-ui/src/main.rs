@@ -82,7 +82,7 @@ fn main() {
 
         let hinstance = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap();
         let cursor = LoadCursorW(None, IDC_ARROW).unwrap();
-        let app_icon = LoadIconW(Some(hinstance.into()), PCWSTR(1 as *const u16)).unwrap_or_default();
+        let app_icon = LoadIconW(Some(hinstance.into()), PCWSTR(std::ptr::dangling::<u16>())).unwrap_or_default();
         let bg_brush = CreateSolidBrush(COLOR_BG);
 
         let main_class = WNDCLASSW {
@@ -247,7 +247,7 @@ unsafe fn rebuild_image_list_for_dpi(state: &mut AppState) {
         state.hwnd_list,
         LVM_SETIMAGELIST,
         Some(WPARAM(LVSIL_SMALL as usize)),
-        Some(LPARAM(new_list.0 as isize)),
+        Some(LPARAM(new_list.0)),
     );
     let old = state.image_list;
     state.image_list = new_list;
@@ -340,7 +340,7 @@ unsafe extern "system" fn main_wnd_proc(
                 hwnd_list,
                 LVM_SETIMAGELIST,
                 Some(WPARAM(LVSIL_SMALL as usize)),
-                Some(LPARAM(image_list.0 as isize)),
+                Some(LPARAM(image_list.0)),
             );
 
             let saved = load_settings();
@@ -579,7 +579,7 @@ unsafe extern "system" fn main_wnd_proc(
             LRESULT(0)
         }
         WM_COMMAND => {
-            let id = (wparam.0 & 0xFFFF) as usize;
+            let id = wparam.0 & 0xFFFF;
             let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
             match id {
                 ID_REFRESH => start_load_apps(),

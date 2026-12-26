@@ -143,7 +143,7 @@ unsafe fn fill_header_strip(hdc: HDC, rect: RECT) {
     let _ = DeleteObject(pen.into());
 }
 
-pub unsafe fn draw_indeterminate_progress(hdc: HDC, rect: RECT, phase: i32, dpi: u32) {
+pub unsafe fn draw_indeterminate_progress(hdc: HDC, rect: RECT, phase: i32, _dpi: u32) {
     let w = rect.right - rect.left;
     let h = rect.bottom - rect.top;
     if w <= 24 || h <= 0 {
@@ -165,7 +165,7 @@ pub unsafe fn draw_indeterminate_progress(hdc: HDC, rect: RECT, phase: i32, dpi:
         right: (rect.left + pos + bar_w).min(rect.right),
         bottom: rect.bottom,
     };
-    let accent = if dpi >= 96 { COLOR_PRIMARY } else { COLOR_PRIMARY };
+    let accent = COLOR_PRIMARY;
     draw_rounded_card(hdc, fill_rect, accent, accent, radius);
 }
 
@@ -187,8 +187,8 @@ pub unsafe fn draw_search_icon(hdc: HDC, search_rect: RECT, dpi: u32) {
     let radius = sf * 0.27;
     let ring_half_w = (sf * 0.052).max(0.75);
 
-    let ax = cx + radius * 0.7071;
-    let ay = cy + radius * 0.7071;
+    let ax = cx + radius * std::f32::consts::FRAC_1_SQRT_2;
+    let ay = cy + radius * std::f32::consts::FRAC_1_SQRT_2;
     let bx = sf * 0.85;
     let by = sf * 0.85;
     let abx = bx - ax;
@@ -251,6 +251,7 @@ pub unsafe fn draw_search_icon(hdc: HDC, search_rect: RECT, dpi: u32) {
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn draw_modal_summary_card(
     hdc: HDC,
     rect: RECT,
@@ -319,11 +320,9 @@ unsafe extern "system" fn button_hover_subclass_proc(
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
         }
-        WM_MOUSELEAVE => {
-            if HOVERED_BUTTON == hwnd.0 as isize {
-                HOVERED_BUTTON = 0;
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
+        WM_MOUSELEAVE if HOVERED_BUTTON == hwnd.0 as isize => {
+            HOVERED_BUTTON = 0;
+            let _ = InvalidateRect(Some(hwnd), None, false);
         }
         _ => {}
     }
@@ -471,9 +470,7 @@ pub unsafe fn draw_button(
             } else {
                 COLOR_BG
             };
-            let text = if active {
-                COLOR_TEXT
-            } else if hot {
+            let text = if active || hot {
                 COLOR_TEXT
             } else {
                 COLOR_TEXT_MUTED
