@@ -29,6 +29,7 @@ pub const ID_REFRESH: usize = 108;
 pub const ID_UNINSTALL: usize = 109;
 pub const ID_STATUS: usize = 110;
 pub const ID_LEGEND: usize = 112;
+pub const ID_HIGHLIGHT: usize = 113;
 
 pub const ID_CTX_UNINSTALL: u32 = 201;
 pub const ID_CTX_QUIET_UNINSTALL: u32 = 202;
@@ -131,6 +132,7 @@ pub struct AppState {
     pub sort_col: usize,
     pub sort_asc: bool,
     pub custom_columns: bool,
+    pub highlight_enabled: bool,
     pub column_widths_96: [i32; 5],
     pub column_order: [i32; 5],
     pub busy: bool,

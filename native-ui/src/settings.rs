@@ -12,6 +12,7 @@ pub struct UiSettings {
     pub window_width: Option<i32>,
     pub window_height: Option<i32>,
     pub create_restore_point: Option<bool>,
+    pub highlight_enabled: Option<bool>,
 }
 
 fn settings_path() -> Option<PathBuf> {
@@ -55,6 +56,7 @@ mod tests {
             window_width: Some(1200),
             window_height: Some(740),
             create_restore_point: Some(true),
+            highlight_enabled: Some(true),
         };
         let json = serde_json::to_string(&s).unwrap();
         let back: UiSettings = serde_json::from_str(&json).unwrap();
@@ -63,5 +65,6 @@ mod tests {
         assert_eq!(back.sort_col, Some(3));
         assert_eq!(back.sort_asc, Some(false));
         assert_eq!(back.create_restore_point, Some(true));
+        assert_eq!(back.highlight_enabled, Some(true));
     }
 }

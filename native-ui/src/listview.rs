@@ -1,5 +1,6 @@
 use crate::bridge::AppItem;
-use crate::modal::{open_properties_modal, open_uninstall_modal};
+use crate::modal::open_uninstall_modal;
+use crate::props::open_properties_modal;
 use crate::settings::{load_settings, save_settings, UiSettings};
 use crate::state::{
     format_size, get_window_text_string, open_folder_safely, scale, to_wide, unscale,
@@ -173,6 +174,7 @@ pub unsafe fn capture_and_save_table_settings(hwnd_main: HWND) {
             window_width: win_w,
             window_height: win_h,
             create_restore_point: load_settings().create_restore_point,
+            highlight_enabled: Some(state.highlight_enabled),
         })
     });
 

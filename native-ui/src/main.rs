@@ -5,6 +5,7 @@ mod icons;
 mod layout;
 mod listview;
 mod modal;
+mod props;
 mod regtree;
 mod settings;
 mod state;
@@ -24,8 +25,8 @@ use settings::load_settings;
 use state::{
     create_dpi_font, create_owner_button, delete_font_if_valid, get_window_dpi,
     post_string_message, scale, to_wide, AppState, CategoryFilter, EM_SETCUEBANNER, HDN_ENDDRAG,
-    HDN_ENDTRACKW, ID_LEGEND, ID_LISTVIEW, ID_REFRESH, ID_SEARCH, ID_SEARCH_CLEAR, ID_STATUS,
-    ID_TAB_ALL,
+    HDN_ENDTRACKW, ID_HIGHLIGHT, ID_LEGEND, ID_LISTVIEW, ID_REFRESH, ID_SEARCH, ID_SEARCH_CLEAR,
+    ID_STATUS, ID_TAB_ALL,
     ID_TAB_APPS, ID_TAB_COMPONENTS, ID_TAB_DRIVERS, ID_TAB_WINDOWS, ID_UNINSTALL, LVM_GETHEADER,
     MAIN_STATE, TIMER_PROGRESS, WM_APP_APPS_LOADED, WM_APP_PROGRESS,
 };
@@ -356,6 +357,7 @@ unsafe extern "system" fn main_wnd_proc(
             let col_order = saved.column_order.unwrap_or([0, 1, 2, 3, 4]);
             let sort_col = saved.sort_col.unwrap_or(0).min(4);
             let sort_asc = saved.sort_asc.unwrap_or(true);
+            let highlight_enabled = saved.highlight_enabled.unwrap_or(true);
 
             init_main_columns(hwnd_list, dpi, col_widths_96, col_order);
 
@@ -413,6 +415,7 @@ unsafe extern "system" fn main_wnd_proc(
                 sort_col,
                 sort_asc,
                 custom_columns,
+                highlight_enabled,
                 column_widths_96: col_widths_96,
                 column_order: col_order,
                 busy: false,
@@ -593,14 +596,26 @@ unsafe extern "system" fn main_wnd_proc(
             let id = wparam.0 & 0xFFFF;
             let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
             match id {
+                ID_HIGHLIGHT => {
+                    let list_opt = MAIN_STATE.with(|cell| {
+                        let mut guard = cell.borrow_mut();
+                        let state = guard.as_mut()?;
+                        state.highlight_enabled = !state.highlight_enabled;
+                        Some(state.hwnd_list)
+                    });
+                    if let Some(list) = list_opt {
+                        let _ = InvalidateRect(Some(list), None, true);
+                        capture_and_save_table_settings(hwnd);
+                    }
+                }
                 ID_LEGEND => {
                     let info = MAIN_STATE.with(|cell| {
                         cell.borrow().as_ref().map(|s| {
-                            (s.hwnd_legend, s.font_semibold, s.font_small, s.dpi)
+                            (s.hwnd_legend, s.font_semibold, s.font_small, s.dpi, s.highlight_enabled)
                         })
                     });
-                    if let Some((btn, f_semi, f_small, dpi)) = info {
-                        show_color_legend_popup(hwnd, btn, f_semi, f_small, dpi);
+                    if let Some((btn, f_semi, f_small, dpi, hl_on)) = info {
+                        show_color_legend_popup(hwnd, btn, f_semi, f_small, dpi, hl_on, ID_HIGHLIGHT);
                     }
                 }
                 ID_REFRESH => start_load_apps(),
@@ -708,6 +723,12 @@ unsafe extern "system" fn main_wnd_proc(
                                     .ok()
                                     .and_then(|g| {
                                         let state = g.as_ref()?;
+                                        if !state.highlight_enabled {
+                                            return Some((
+                                                row_highlight_colors("none", false, true, true, row % 2 == 1).0,
+                                                false,
+                                            ));
+                                        }
                                         let app = state.apps.get(app_idx).or_else(|| {
                                             state.visible_indices.get(row).and_then(|&i| state.apps.get(i))
                                         })?;
@@ -744,6 +765,9 @@ unsafe extern "system" fn main_wnd_proc(
                             let info = MAIN_STATE.with(|cell| {
                                 cell.try_borrow().ok().and_then(|g| {
                                     let state = g.as_ref()?;
+                                    if !state.highlight_enabled {
+                                        return None;
+                                    }
                                     let app = state.apps.get(app_idx).or_else(|| {
                                         state.visible_indices.get(row).and_then(|&i| state.apps.get(i))
                                     })?;

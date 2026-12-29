@@ -1,5 +1,5 @@
 use windows::core::w;
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, ExtTextOutW,
@@ -17,7 +17,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetCursorPos, GetWindowLongPtrW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW,
     GetWindowRect, GetWindowTextLengthW, GetWindowTextW, LoadCursorW, RegisterClassW,
     SendMessageW, SetWindowLongPtrW, CS_DROPSHADOW, GWLP_USERDATA, IDC_ARROW, SW_SHOW, WA_INACTIVE,
     WM_ACTIVATE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT,
@@ -127,6 +127,10 @@ pub unsafe fn draw_row_accent_bar(hdc: HDC, row_rect: RECT, accent: COLORREF, dp
 }
 
 struct LegendPopupData {
+    owner: HWND,
+    toggle_cmd_id: usize,
+    highlight_enabled: bool,
+    toggle_rect: RECT,
     font_semibold: HFONT,
     font_small: HFONT,
     dpi: u32,
@@ -134,8 +138,7 @@ struct LegendPopupData {
 
 static LEGEND_CLASS_ONCE: std::sync::Once = std::sync::Once::new();
 static mut ACTIVE_LEGEND_POPUP: isize = 0;
-static mut LEGEND_ANCHOR_BTN: isize = 0;
-static mut SUPPRESS_LEGEND_REOPEN: bool = false;
+static mut LAST_LEGEND_CLOSED_AT: Option<std::time::Instant> = None;
 
 unsafe extern "system" fn legend_popup_proc(
     hwnd: HWND,
@@ -145,23 +148,33 @@ unsafe extern "system" fn legend_popup_proc(
 ) -> LRESULT {
     match msg {
         WM_ACTIVATE if (wparam.0 & 0xFFFF) as u32 == WA_INACTIVE => {
-            if LEGEND_ANCHOR_BTN != 0 {
-                let mut pt = POINT::default();
-                let mut btn_rc = RECT::default();
-                if GetCursorPos(&mut pt).is_ok()
-                    && GetWindowRect(HWND(LEGEND_ANCHOR_BTN as *mut _), &mut btn_rc).is_ok()
-                    && pt.x >= btn_rc.left
-                    && pt.x <= btn_rc.right
-                    && pt.y >= btn_rc.top
-                    && pt.y <= btn_rc.bottom
-                {
-                    SUPPRESS_LEGEND_REOPEN = true;
-                }
-            }
+            LAST_LEGEND_CLOSED_AT = Some(std::time::Instant::now());
             let _ = DestroyWindow(hwnd);
             LRESULT(0)
         }
-        WM_LBUTTONDOWN | WM_KEYDOWN => {
+        WM_KEYDOWN => {
+            let _ = DestroyWindow(hwnd);
+            LRESULT(0)
+        }
+        WM_LBUTTONDOWN => {
+            let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut LegendPopupData;
+            if !ptr.is_null() {
+                let data = &mut *ptr;
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                let tr = data.toggle_rect;
+                if x >= tr.left && x <= tr.right && y >= tr.top && y <= tr.bottom {
+                    data.highlight_enabled = !data.highlight_enabled;
+                    SendMessageW(
+                        data.owner,
+                        windows::Win32::UI::WindowsAndMessaging::WM_COMMAND,
+                        Some(WPARAM(data.toggle_cmd_id)),
+                        None,
+                    );
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                    return LRESULT(0);
+                }
+            }
             let _ = DestroyWindow(hwnd);
             LRESULT(0)
         }
@@ -171,9 +184,9 @@ unsafe extern "system" fn legend_popup_proc(
             let mut rc = RECT::default();
             let _ = GetClientRect(hwnd, &mut rc);
 
-            let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const LegendPopupData;
+            let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut LegendPopupData;
             if !ptr.is_null() {
-                let data = &*ptr;
+                let data = &mut *ptr;
                 let dpi = data.dpi;
                 let pad = (14 * dpi as i32) / 96;
                 let row_h = (30 * dpi as i32) / 96;
@@ -231,6 +244,28 @@ unsafe extern "system" fn legend_popup_proc(
 
                     y += row_h + gap;
                 }
+
+                y += (4 * dpi as i32) / 96;
+                let toggle_h = (32 * dpi as i32) / 96;
+                let toggle_rc = RECT {
+                    left: rc.left + pad,
+                    top: y,
+                    right: rc.right - pad,
+                    bottom: y + toggle_h,
+                };
+                data.toggle_rect = toggle_rc;
+                let (t_fill, t_border, t_label) = if data.highlight_enabled {
+                    (COLOR_INPUT, COLOR_PRIMARY, "[✓]  Highlight rows in list")
+                } else {
+                    (COLOR_BG, COLOR_BORDER_SUB, "[  ]  Highlight rows in list")
+                };
+                draw_rounded_card(hdc, toggle_rc, t_fill, t_border, (6 * dpi as i32) / 96);
+                SelectObject(hdc, data.font_semibold.into());
+                SetTextColor(hdc, COLOR_TEXT);
+                let mut t_rc = toggle_rc;
+                let mut t_w: Vec<u16> = t_label.encode_utf16().collect();
+                DrawTextW(hdc, &mut t_w, &mut t_rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
                 SelectObject(hdc, old_font);
             }
 
@@ -258,18 +293,21 @@ pub unsafe fn show_color_legend_popup(
     font_semibold: HFONT,
     font_small: HFONT,
     dpi: u32,
+    highlight_enabled: bool,
+    toggle_cmd_id: usize,
 ) {
-    if SUPPRESS_LEGEND_REOPEN {
-        SUPPRESS_LEGEND_REOPEN = false;
-        return;
-    }
     if ACTIVE_LEGEND_POPUP != 0 {
         let existing = HWND(ACTIVE_LEGEND_POPUP as *mut _);
         ACTIVE_LEGEND_POPUP = 0;
         let _ = DestroyWindow(existing);
         return;
     }
-    LEGEND_ANCHOR_BTN = anchor_btn.0 as isize;
+    if let Some(closed_at) = LAST_LEGEND_CLOSED_AT {
+        LAST_LEGEND_CLOSED_AT = None;
+        if closed_at.elapsed().as_millis() < 220 {
+            return;
+        }
+    }
 
     let hinstance = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap();
     LEGEND_CLASS_ONCE.call_once(|| {
@@ -285,7 +323,7 @@ pub unsafe fn show_color_legend_popup(
     });
 
     let popup_w = (330 * dpi as i32) / 96;
-    let popup_h = (224 * dpi as i32) / 96;
+    let popup_h = (266 * dpi as i32) / 96;
     let mut btn_rc = RECT::default();
     let _ = GetWindowRect(anchor_btn, &mut btn_rc);
 
@@ -293,6 +331,10 @@ pub unsafe fn show_color_legend_popup(
     let y = (btn_rc.top - popup_h - (6 * dpi as i32) / 96).max(8);
 
     let data = Box::into_raw(Box::new(LegendPopupData {
+        owner,
+        toggle_cmd_id,
+        highlight_enabled,
+        toggle_rect: RECT::default(),
         font_semibold,
         font_small,
         dpi,
