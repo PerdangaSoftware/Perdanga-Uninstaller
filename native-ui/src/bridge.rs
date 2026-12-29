@@ -131,6 +131,7 @@ struct BridgeProcess {
 pub struct BridgeClient {
     process: Mutex<Option<BridgeProcess>>,
     pending: Arc<Mutex<HashMap<String, mpsc::Sender<BridgeMessage>>>>,
+    last_stderr: Arc<Mutex<String>>,
     next_id: AtomicU64,
 }
 
@@ -139,6 +140,7 @@ impl BridgeClient {
         Self {
             process: Mutex::new(None),
             pending: Arc::new(Mutex::new(HashMap::new())),
+            last_stderr: Arc::new(Mutex::new(String::new())),
             next_id: AtomicU64::new(1),
         }
     }
@@ -283,7 +285,18 @@ impl BridgeClient {
                     }
                     _ => {}
                 },
-                Err(_) => return Err("Bridge process terminated unexpectedly".to_string()),
+                Err(_) => {
+                    let detail = self
+                        .last_stderr
+                        .lock()
+                        .ok()
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                    return Err(match detail {
+                        Some(text) => format!("Bridge process terminated: {text}"),
+                        None => "Bridge process terminated unexpectedly".to_string(),
+                    });
+                }
             }
         }
     }
@@ -312,11 +325,14 @@ impl BridgeClient {
 
     fn spawn_bridge(&self) -> Result<BridgeProcess, String> {
         let exe_path = resolve_bridge_executable()?;
+        if let Ok(mut err_buf) = self.last_stderr.lock() {
+            err_buf.clear();
+        }
         let mut command = Command::new(exe_path);
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW);
 
         let mut child = command
@@ -324,7 +340,25 @@ impl BridgeClient {
             .map_err(|e| format!("Failed to start PerdangaBridge: {e}"))?;
         let stdin = child.stdin.take().ok_or("Failed to open bridge stdin")?;
         let stdout = child.stdout.take().ok_or("Failed to open bridge stdout")?;
+        let stderr = child.stderr.take();
         let pending = Arc::clone(&self.pending);
+
+        if let Some(stderr) = stderr {
+            let last_stderr = Arc::clone(&self.last_stderr);
+            std::thread::spawn(move || {
+                let reader = BufReader::new(stderr);
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Ok(mut buf) = last_stderr.lock() {
+                        if buf.len() < 1024 {
+                            if !buf.is_empty() {
+                                buf.push('\n');
+                            }
+                            buf.push_str(&line);
+                        }
+                    }
+                }
+            });
+        }
 
         std::thread::spawn(move || {
             let reader = BufReader::new(stdout);

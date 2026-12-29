@@ -82,7 +82,11 @@ fn main() {
 
         let hinstance = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap();
         let cursor = LoadCursorW(None, IDC_ARROW).unwrap();
-        let app_icon = LoadIconW(Some(hinstance.into()), PCWSTR(std::ptr::dangling::<u16>())).unwrap_or_default();
+        let app_icon = LoadIconW(
+            Some(hinstance.into()),
+            PCWSTR(std::ptr::without_provenance::<u16>(1)),
+        )
+        .unwrap_or_default();
         let bg_brush = CreateSolidBrush(COLOR_BG);
 
         let main_class = WNDCLASSW {
@@ -775,13 +779,23 @@ unsafe extern "system" fn main_wnd_proc(
                             rebuild_image_list_for_dpi(state);
                         }
                     });
+                    update_tab_labels();
+                    refresh_list_filter_and_sort();
                 }
                 Err(err) => {
+                    update_tab_labels();
+                    refresh_list_filter_and_sort();
+                    let msg = format!("Failed to load installed programs:\n{err}");
                     let _ = SetWindowTextW(hwnd_status, PCWSTR(to_wide(&format!("Error: {err}")).as_ptr()));
+                    let _ = windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                        Some(hwnd),
+                        PCWSTR(to_wide(&msg).as_ptr()),
+                        w!("Perdanga Uninstaller"),
+                        windows::Win32::UI::WindowsAndMessaging::MB_OK
+                            | windows::Win32::UI::WindowsAndMessaging::MB_ICONERROR,
+                    );
                 }
             }
-            update_tab_labels();
-            refresh_list_filter_and_sort();
             LRESULT(0)
         }
         WM_DESTROY => {

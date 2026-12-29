@@ -50,8 +50,12 @@ english.CreateDesktopIcon=Create a &desktop shortcut
 russian.CreateDesktopIcon=Создать значок на &рабочем столе
 english.LaunchApp=Launch {#AppName}
 russian.LaunchApp=Запустить {#AppName}
-english.DotNetMissing=.NET 8 Desktop Runtime (x64) was not found. Perdanga Uninstaller requires it to run.%n%nContinue installation anyway?
-russian.DotNetMissing=Не найден .NET 8 Desktop Runtime (x64), необходимый для работы Perdanga Uninstaller.%n%nПродолжить установку?
+english.DownloadingDotNet=Downloading .NET 8 Desktop Runtime (x64)...
+russian.DownloadingDotNet=Загрузка .NET 8 Desktop Runtime (x64)...
+english.InstallingDotNet=Installing .NET 8 Desktop Runtime (x64)...
+russian.InstallingDotNet=Установка .NET 8 Desktop Runtime (x64)...
+english.DotNetDownloadFailed=Failed to download .NET 8 Desktop Runtime (x64).%n%nCheck your internet connection and try again.
+russian.DotNetDownloadFailed=Не удалось скачать .NET 8 Desktop Runtime (x64).%n%nПроверьте подключение к интернету и попробуйте снова.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -74,6 +78,7 @@ Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\assets\perdanga_uninstaller.ico"; Tasks: desktopicon
 
 [Run]
+Filename: "{tmp}\windowsdesktop-runtime-8-win-x64.exe"; Parameters: "/install /passive /norestart"; StatusMsg: "{cm:InstallingDotNet}"; Check: NeedsDotNetInstall; Flags: waituntilterminated
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent shellexec
 
 [UninstallDelete]
@@ -93,6 +98,8 @@ const
 
 var
   FooterLink: TNewStaticText;
+  DownloadPage: TDownloadWizardPage;
+  DotNetDownloaded: Boolean;
 
 procedure FooterLinkClick(Sender: TObject);
 var
@@ -186,6 +193,12 @@ begin
   FooterLink.Left := ScaleX(18);
   FooterLink.Top := WizardForm.NextButton.Top + ScaleY(4);
   FooterLink.OnClick := @FooterLinkClick;
+
+  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), CustomMessage('DownloadingDotNet'), nil);
+  DownloadPage.ShowBaseNameInsteadOfUrl := True;
+  DownloadPage.Surface.Color := COLOR_BG_DARK;
+  DownloadPage.Msg1Label.Font.Color := COLOR_TEXT_WHITE;
+  DownloadPage.Msg2Label.Font.Color := COLOR_SAGE;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -237,9 +250,32 @@ begin
   end;
 end;
 
-function InitializeSetup: Boolean;
+function NeedsDotNetInstall: Boolean;
+begin
+  Result := (not HasDotNet8Desktop) and DotNetDownloaded;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if not HasDotNet8Desktop then
-    Result := MsgBox(CustomMessage('DotNetMissing'), mbConfirmation, MB_YESNO) = IDYES;
+  if (CurPageID = wpReady) and (not HasDotNet8Desktop) then
+  begin
+    DotNetDownloaded := False;
+    DownloadPage.Clear;
+    DownloadPage.Add('https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe', 'windowsdesktop-runtime-8-win-x64.exe', '');
+    DownloadPage.Show;
+    try
+      try
+        DownloadPage.Download;
+        DotNetDownloaded := True;
+        Result := True;
+      except
+        if not DownloadPage.AbortedByUser then
+          MsgBox(CustomMessage('DotNetDownloadFailed') + #13#10 + GetExceptionMessage, mbCriticalError, MB_OK);
+        Result := False;
+      end;
+    finally
+      DownloadPage.Hide;
+    end;
+  end;
 end;
