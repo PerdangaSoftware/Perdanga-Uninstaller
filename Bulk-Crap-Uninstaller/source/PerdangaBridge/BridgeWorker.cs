@@ -121,6 +121,14 @@ namespace PerdangaBridge
                     UninstallPossible = entry.UninstallPossible,
                     QuietUninstallPossible = entry.QuietUninstallPossible,
                     Category = ClassifyAppCategory(entry),
+                    CertStatus = GetCertStatus(entry),
+                    CertInfo = GetCertInfo(entry),
+                    IsStoreApp = entry.UninstallerKind == UninstallerType.StoreApp,
+                    IsRegistered = entry.IsRegistered,
+                    RegistryPath = entry.RegistryPath ?? string.Empty,
+                    UninstallString = entry.UninstallString ?? string.Empty,
+                    QuietUninstallString = entry.QuietUninstallString ?? string.Empty,
+                    Arch = FormatMachineType(entry.Is64Bit),
                     IconBase64 = ExtractIconBase64(entry)
                 };
             });
@@ -1177,6 +1185,50 @@ namespace PerdangaBridge
         private static string NormalizeDisplayName(string name) =>
             name.Replace("®", string.Empty).Replace("™", string.Empty).Trim();
 
+        internal static string GetCertStatus(ApplicationUninstallerEntry entry)
+        {
+            try
+            {
+                return entry.IsCertificateValid(false) switch
+                {
+                    true => "verified",
+                    false => "unverified",
+                    null => "none"
+                };
+            }
+            catch
+            {
+                return "none";
+            }
+        }
+
+        internal static string GetCertInfo(ApplicationUninstallerEntry entry)
+        {
+            try
+            {
+                var cert = entry.GetCertificate();
+                if (cert == null)
+                    return string.Empty;
+                var subject = cert.GetNameInfo(System.Security.Cryptography.X509Certificates.X509NameType.SimpleName, false);
+                var expiry = cert.NotAfter.ToString("yyyy-MM-dd");
+                return string.IsNullOrWhiteSpace(subject) ? $"Expires {expiry}" : $"{subject} (exp. {expiry})";
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        internal static string FormatMachineType(Klocman.Tools.MachineType machineType)
+        {
+            return machineType switch
+            {
+                Klocman.Tools.MachineType.X64 => "64-bit",
+                Klocman.Tools.MachineType.X86 => "32-bit",
+                _ => string.Empty
+            };
+        }
+
         internal static bool ShouldIncludeInUi(ApplicationUninstallerEntry entry)
         {
             return ShouldIncludeInUi(
@@ -1283,6 +1335,7 @@ namespace PerdangaBridge
                         "Display Driver", "Vulkan Run Time", "Touchpad Driver",
                         "Fingerprint Driver", "Card Reader Driver", "Wi-Fi Driver",
                         "AMD Software", "AMD Install Manager", "Radeon Software",
+                        "NVIDIA Control Panel",
                         "Audio Control", "Sound Unbound", "Device Control Service");
 
                     var isHardwareVendorDriver = ContainsAny(publisher, HardwareVendors)
@@ -1318,7 +1371,7 @@ namespace PerdangaBridge
             if (DotNetTokenRegex.IsMatch(normalizedName)
                 || ContainsAny(normalizedName,
                     "Visual C++", "Windows Desktop Runtime", "Desktop Runtime",
-                    "WebView", "DirectX", "Windows SDK", "SDK",
+                    "WebView", "DirectX", "Windows SDK", "Software Development Kit", "SDK",
                     "Windows App Runtime", "XNA", "Silverlight",
                     "GameInput", "Update for", "Windows Subsystem", "App Installer",
                     "Maintenance Service", "Xbox Service"))

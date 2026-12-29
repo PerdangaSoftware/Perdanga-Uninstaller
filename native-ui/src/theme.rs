@@ -1,12 +1,12 @@
 use windows::core::w;
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
 use windows::Win32::Graphics::Gdi::{
-    CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, FillRect, GetDC, InvalidateRect, LineTo,
-    MoveToEx, ReleaseDC, RoundRect, SelectObject, SetBkMode, SetDIBitsToDevice, SetTextColor,
-    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
-    DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, HBRUSH, HDC, HFONT, PS_SOLID,
-    TRANSPARENT,
+    BeginPaint, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, ExtTextOutW,
+    FillRect, GetDC, InvalidateRect, LineTo, MoveToEx, ReleaseDC, RoundRect, SelectObject,
+    SetBkColor, SetBkMode, SetDIBitsToDevice, SetTextColor, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE,
+    DT_VCENTER, DT_WORDBREAK, ETO_OPAQUE, HBRUSH, HDC, HFONT, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::{
     SetWindowTheme, DRAWITEMSTRUCT, LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR,
@@ -17,8 +17,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetWindowTextLengthW, GetWindowTextW, SendMessageW, WM_ERASEBKGND, WM_MOUSEMOVE,
-    WM_PAINT,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetCursorPos, GetWindowLongPtrW,
+    GetWindowRect, GetWindowTextLengthW, GetWindowTextW, LoadCursorW, RegisterClassW,
+    SendMessageW, SetWindowLongPtrW, CS_DROPSHADOW, GWLP_USERDATA, IDC_ARROW, SW_SHOW, WA_INACTIVE,
+    WM_ACTIVATE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT,
+    WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -49,6 +52,274 @@ pub const COLOR_ROW_SELECTED: COLORREF = COLORREF(0x005F3A1E); // #1E3A5F
 pub const COLOR_ROW_SELECTED_UNFOCUSED: COLORREF = COLORREF(0x00452D1B); // #1B2D45
 pub const COLOR_HEADER_BG: COLORREF = COLORREF(0x002D2622); // #22262D
 pub const COLOR_HEADER_BORDER: COLORREF = COLORREF(0x00453B35); // #353B45
+
+// Row highlight tints (0x00BBGGRR)
+const COLOR_TINT_VERIFIED: COLORREF = COLORREF(0x00222A17); // #172A22
+const COLOR_TINT_VERIFIED_ALT: COLORREF = COLORREF(0x00262F1A); // #1A2F26
+const COLOR_ACCENT_VERIFIED: COLORREF = COLORREF(0x008AC94A); // #4AC98A
+
+const COLOR_TINT_UNVERIFIED: COLORREF = COLORREF(0x0033241A); // #1A2433
+const COLOR_TINT_UNVERIFIED_ALT: COLORREF = COLORREF(0x0038281D); // #1D2838
+const COLOR_ACCENT_UNVERIFIED: COLORREF = COLORREF(0x00F6A25B); // #5BA2F6
+
+const COLOR_TINT_STORE: COLORREF = COLORREF(0x00321B23); // #231B32
+const COLOR_TINT_STORE_ALT: COLORREF = COLORREF(0x00381E27); // #271E38
+const COLOR_ACCENT_STORE: COLORREF = COLORREF(0x00FA8BA7); // #A78BFA
+
+const COLOR_TINT_UNREG: COLORREF = COLORREF(0x001D252D); // #2D251D
+const COLOR_TINT_UNREG_ALT: COLORREF = COLORREF(0x00202932); // #322920
+const COLOR_ACCENT_UNREG: COLORREF = COLORREF(0x004BB2F0); // #F0B24B
+
+const COLOR_TINT_MISSING: COLORREF = COLORREF(0x00221D2E); // #2E1D22
+const COLOR_TINT_MISSING_ALT: COLORREF = COLORREF(0x00262034); // #342026
+const COLOR_ACCENT_MISSING: COLORREF = COLORREF(0x007171F8); // #F87171
+
+pub fn row_highlight_colors(
+    cert_status: &str,
+    is_store_app: bool,
+    is_registered: bool,
+    uninstall_possible: bool,
+    odd: bool,
+) -> (COLORREF, Option<COLORREF>) {
+    if !uninstall_possible {
+        return (
+            if odd { COLOR_TINT_MISSING_ALT } else { COLOR_TINT_MISSING },
+            Some(COLOR_ACCENT_MISSING),
+        );
+    }
+    if is_store_app {
+        return (
+            if odd { COLOR_TINT_STORE_ALT } else { COLOR_TINT_STORE },
+            Some(COLOR_ACCENT_STORE),
+        );
+    }
+    match cert_status {
+        "verified" => (
+            if odd { COLOR_TINT_VERIFIED_ALT } else { COLOR_TINT_VERIFIED },
+            Some(COLOR_ACCENT_VERIFIED),
+        ),
+        "unverified" => (
+            if odd { COLOR_TINT_UNVERIFIED_ALT } else { COLOR_TINT_UNVERIFIED },
+            Some(COLOR_ACCENT_UNVERIFIED),
+        ),
+        _ if !is_registered => (
+            if odd { COLOR_TINT_UNREG_ALT } else { COLOR_TINT_UNREG },
+            Some(COLOR_ACCENT_UNREG),
+        ),
+        _ => (if odd { COLOR_ROW_ALT } else { COLOR_CARD }, None),
+    }
+}
+
+pub unsafe fn draw_row_accent_bar(hdc: HDC, row_rect: RECT, accent: COLORREF, dpi: u32) {
+    let bar_w = ((3 * dpi as i32) / 96).max(2);
+    let pad_y = ((2 * dpi as i32) / 96).max(1);
+    if row_rect.bottom - row_rect.top <= pad_y * 2 {
+        return;
+    }
+    let bar = RECT {
+        left: row_rect.left,
+        top: row_rect.top + pad_y,
+        right: (row_rect.left + bar_w).min(row_rect.right),
+        bottom: row_rect.bottom - pad_y,
+    };
+    SetBkColor(hdc, accent);
+    let _ = ExtTextOutW(hdc, 0, 0, ETO_OPAQUE, Some(&bar), windows::core::PCWSTR::null(), 0, None);
+}
+
+struct LegendPopupData {
+    font_semibold: HFONT,
+    font_small: HFONT,
+    dpi: u32,
+}
+
+static LEGEND_CLASS_ONCE: std::sync::Once = std::sync::Once::new();
+static mut ACTIVE_LEGEND_POPUP: isize = 0;
+static mut LEGEND_ANCHOR_BTN: isize = 0;
+static mut SUPPRESS_LEGEND_REOPEN: bool = false;
+
+unsafe extern "system" fn legend_popup_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_ACTIVATE if (wparam.0 & 0xFFFF) as u32 == WA_INACTIVE => {
+            if LEGEND_ANCHOR_BTN != 0 {
+                let mut pt = POINT::default();
+                let mut btn_rc = RECT::default();
+                if GetCursorPos(&mut pt).is_ok()
+                    && GetWindowRect(HWND(LEGEND_ANCHOR_BTN as *mut _), &mut btn_rc).is_ok()
+                    && pt.x >= btn_rc.left
+                    && pt.x <= btn_rc.right
+                    && pt.y >= btn_rc.top
+                    && pt.y <= btn_rc.bottom
+                {
+                    SUPPRESS_LEGEND_REOPEN = true;
+                }
+            }
+            let _ = DestroyWindow(hwnd);
+            LRESULT(0)
+        }
+        WM_LBUTTONDOWN | WM_KEYDOWN => {
+            let _ = DestroyWindow(hwnd);
+            LRESULT(0)
+        }
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            let mut rc = RECT::default();
+            let _ = GetClientRect(hwnd, &mut rc);
+
+            let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const LegendPopupData;
+            if !ptr.is_null() {
+                let data = &*ptr;
+                let dpi = data.dpi;
+                let pad = (14 * dpi as i32) / 96;
+                let row_h = (30 * dpi as i32) / 96;
+                let gap = (6 * dpi as i32) / 96;
+                let title_h = (24 * dpi as i32) / 96;
+
+                draw_rounded_card(hdc, rc, COLOR_CARD, COLOR_BORDER_HOVER, (8 * dpi as i32) / 96);
+
+                let old_font = SelectObject(hdc, data.font_semibold.into());
+                SetBkMode(hdc, TRANSPARENT);
+                SetTextColor(hdc, COLOR_TEXT);
+                let mut title_rc = RECT {
+                    left: rc.left + pad,
+                    top: rc.top + (10 * dpi as i32) / 96,
+                    right: rc.right - pad,
+                    bottom: rc.top + (10 * dpi as i32) / 96 + title_h,
+                };
+                let mut title_w: Vec<u16> = "Color Legend".encode_utf16().collect();
+                DrawTextW(hdc, &mut title_w, &mut title_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+                let rows = [
+                    (COLOR_TINT_VERIFIED, COLOR_ACCENT_VERIFIED, "Verified certificate", "Valid signature"),
+                    (COLOR_TINT_UNVERIFIED, COLOR_ACCENT_UNVERIFIED, "Unverified certificate", "Not verified"),
+                    (COLOR_TINT_STORE, COLOR_ACCENT_STORE, "Windows Store App", "UWP / MSIX"),
+                    (COLOR_TINT_UNREG, COLOR_ACCENT_UNREG, "Unregistered", "Portable / Steam"),
+                    (COLOR_TINT_MISSING, COLOR_ACCENT_MISSING, "Missing uninstaller", "Cannot uninstall"),
+                ];
+
+                let mut y = title_rc.bottom + (6 * dpi as i32) / 96;
+                for (bg, accent, name, desc) in rows {
+                    let row_rc = RECT {
+                        left: rc.left + pad,
+                        top: y,
+                        right: rc.right - pad,
+                        bottom: y + row_h,
+                    };
+                    draw_rounded_card(hdc, row_rc, bg, bg, (4 * dpi as i32) / 96);
+                    draw_row_accent_bar(hdc, row_rc, accent, dpi);
+
+                    SelectObject(hdc, data.font_semibold.into());
+                    SetTextColor(hdc, COLOR_TEXT);
+                    let mut name_rc = RECT {
+                        left: row_rc.left + (10 * dpi as i32) / 96,
+                        top: row_rc.top,
+                        right: row_rc.right - (10 * dpi as i32) / 96,
+                        bottom: row_rc.bottom,
+                    };
+                    let mut name_w: Vec<u16> = name.encode_utf16().collect();
+                    DrawTextW(hdc, &mut name_w, &mut name_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+                    SelectObject(hdc, data.font_small.into());
+                    SetTextColor(hdc, COLOR_TEXT_MUTED);
+                    let mut desc_w: Vec<u16> = desc.encode_utf16().collect();
+                    DrawTextW(hdc, &mut desc_w, &mut name_rc, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+                    y += row_h + gap;
+                }
+                SelectObject(hdc, old_font);
+            }
+
+            let _ = EndPaint(hwnd, &ps);
+            LRESULT(0)
+        }
+        WM_NCDESTROY => {
+            if ACTIVE_LEGEND_POPUP == hwnd.0 as isize {
+                ACTIVE_LEGEND_POPUP = 0;
+            }
+            let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut LegendPopupData;
+            if !ptr.is_null() {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                drop(Box::from_raw(ptr));
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+pub unsafe fn show_color_legend_popup(
+    owner: HWND,
+    anchor_btn: HWND,
+    font_semibold: HFONT,
+    font_small: HFONT,
+    dpi: u32,
+) {
+    if SUPPRESS_LEGEND_REOPEN {
+        SUPPRESS_LEGEND_REOPEN = false;
+        return;
+    }
+    if ACTIVE_LEGEND_POPUP != 0 {
+        let existing = HWND(ACTIVE_LEGEND_POPUP as *mut _);
+        ACTIVE_LEGEND_POPUP = 0;
+        let _ = DestroyWindow(existing);
+        return;
+    }
+    LEGEND_ANCHOR_BTN = anchor_btn.0 as isize;
+
+    let hinstance = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap();
+    LEGEND_CLASS_ONCE.call_once(|| {
+        let wc = WNDCLASSW {
+            style: CS_DROPSHADOW,
+            lpfnWndProc: Some(legend_popup_proc),
+            hInstance: hinstance.into(),
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            lpszClassName: w!("PerdangaLegendPopup"),
+            ..Default::default()
+        };
+        RegisterClassW(&wc);
+    });
+
+    let popup_w = (330 * dpi as i32) / 96;
+    let popup_h = (224 * dpi as i32) / 96;
+    let mut btn_rc = RECT::default();
+    let _ = GetWindowRect(anchor_btn, &mut btn_rc);
+
+    let x = (btn_rc.right - popup_w).max(8);
+    let y = (btn_rc.top - popup_h - (6 * dpi as i32) / 96).max(8);
+
+    let data = Box::into_raw(Box::new(LegendPopupData {
+        font_semibold,
+        font_small,
+        dpi,
+    }));
+
+    if let Ok(popup) = CreateWindowExW(
+        WS_EX_TOOLWINDOW,
+        w!("PerdangaLegendPopup"),
+        w!(""),
+        WS_POPUP,
+        x,
+        y,
+        popup_w,
+        popup_h,
+        Some(owner),
+        None,
+        Some(hinstance.into()),
+        None,
+    ) {
+        SetWindowLongPtrW(popup, GWLP_USERDATA, data as isize);
+        ACTIVE_LEGEND_POPUP = popup.0 as isize;
+        let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(popup, SW_SHOW);
+        let _ = InvalidateRect(Some(popup), None, true);
+    } else {
+        drop(Box::from_raw(data));
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ButtonStyle {
@@ -601,5 +872,32 @@ pub unsafe fn draw_button(
             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
         );
         SelectObject(hdc, old_font);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_highlight_priority_and_defaults() {
+        let (_, missing) = row_highlight_colors("verified", true, true, false, false);
+        assert_eq!(missing, Some(COLOR_ACCENT_MISSING));
+
+        let (_, store) = row_highlight_colors("verified", true, true, true, false);
+        assert_eq!(store, Some(COLOR_ACCENT_STORE));
+
+        let (_, verified) = row_highlight_colors("verified", false, true, true, false);
+        assert_eq!(verified, Some(COLOR_ACCENT_VERIFIED));
+
+        let (_, unverified) = row_highlight_colors("unverified", false, true, true, true);
+        assert_eq!(unverified, Some(COLOR_ACCENT_UNVERIFIED));
+
+        let (_, unreg) = row_highlight_colors("none", false, false, true, false);
+        assert_eq!(unreg, Some(COLOR_ACCENT_UNREG));
+
+        let (bg, none) = row_highlight_colors("none", false, true, true, false);
+        assert_eq!(bg, COLOR_CARD);
+        assert_eq!(none, None);
     }
 }

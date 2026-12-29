@@ -261,6 +261,12 @@ namespace PerdangaBridge
             AssertEq("apps", BridgeWorker.ClassifyAppCategory(
                 "GIGABYTE Control Center 26.08.28.01", "GIGABYTE", "", "", UninstallerType.Unknown, false, false, false),
                 "gigabyte control center stays in apps");
+            AssertEq("drivers", BridgeWorker.ClassifyAppCategory(
+                "NVIDIA Control Panel", "NVIDIA Corp.", "", "", UninstallerType.StoreApp, false, false, false),
+                "nvidia control panel store app");
+            AssertEq("components", BridgeWorker.ClassifyAppCategory(
+                "Windows Software Development Kit - Windows 10.0.26100.7705", "Microsoft Corporation", "", "", UninstallerType.Unknown, false, false, false),
+                "windows software development kit is component");
             if (BridgeWorker.ShouldIncludeInUi("Microsoft® Windows® Operating System", "Microsoft Corporation", UninstallerType.Unknown, false, false, false))
                 throw new InvalidOperationException("Windows OS entry with trademark symbols must be hidden");
             if (BridgeWorker.ShouldIncludeInUi("WinAppRuntime.Main.1.8", "Microsoft Corporation", UninstallerType.StoreApp, false, false, false))

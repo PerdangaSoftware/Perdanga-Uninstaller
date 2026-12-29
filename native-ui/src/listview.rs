@@ -1,11 +1,11 @@
 use crate::bridge::AppItem;
-use crate::modal::open_uninstall_modal;
+use crate::modal::{open_properties_modal, open_uninstall_modal};
 use crate::settings::{load_settings, save_settings, UiSettings};
 use crate::state::{
     format_size, get_window_text_string, open_folder_safely, scale, to_wide, unscale,
-    CategoryFilter, HDN_ENDDRAG, HDN_ENDTRACKW, ID_CTX_LOCATION, ID_CTX_QUIET_UNINSTALL,
-    ID_CTX_UNINSTALL, LVM_GETCOLUMNORDERARRAY, LVM_GETCOLUMNWIDTH, LVM_GETHEADER,
-    LVM_SETCOLUMNORDERARRAY, LVM_SETCOLUMNWIDTH, MAIN_STATE, WM_SETREDRAW,
+    CategoryFilter, HDN_ENDDRAG, HDN_ENDTRACKW, ID_CTX_LOCATION, ID_CTX_PROPERTIES,
+    ID_CTX_QUIET_UNINSTALL, ID_CTX_UNINSTALL, LVM_GETCOLUMNORDERARRAY, LVM_GETCOLUMNWIDTH,
+    LVM_GETHEADER, LVM_SETCOLUMNORDERARRAY, LVM_SETCOLUMNWIDTH, MAIN_STATE, WM_SETREDRAW,
 };
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -563,13 +563,23 @@ pub unsafe fn show_row_context_menu(hwnd_main: HWND, row_idx: i32) {
         PCWSTR(to_wide(&quiet_label).as_ptr()),
     );
 
-    if single_location.is_some() {
+    if single_location.is_some() || selected.len() == 1 {
         let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
+    }
+    if single_location.is_some() {
         let _ = AppendMenuW(
             hmenu,
             MF_STRING,
             ID_CTX_LOCATION as usize,
             PCWSTR(to_wide("Open install location").as_ptr()),
+        );
+    }
+    if selected.len() == 1 {
+        let _ = AppendMenuW(
+            hmenu,
+            MF_STRING,
+            ID_CTX_PROPERTIES as usize,
+            PCWSTR(to_wide("Properties").as_ptr()),
         );
     }
 
@@ -598,6 +608,9 @@ pub unsafe fn show_row_context_menu(hwnd_main: HWND, row_idx: i32) {
             if let Some(loc) = single_location {
                 open_folder_safely(&loc);
             }
+        }
+        ID_CTX_PROPERTIES if selected.len() == 1 => {
+            open_properties_modal(hwnd_main, &selected[0]);
         }
         _ => {}
     }

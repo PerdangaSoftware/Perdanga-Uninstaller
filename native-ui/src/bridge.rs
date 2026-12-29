@@ -24,11 +24,35 @@ pub struct AppItem {
     pub quiet_uninstall_possible: bool,
     #[serde(default = "default_category")]
     pub category: String,
+    #[serde(default = "default_cert_status")]
+    pub cert_status: String,
+    #[serde(default)]
+    pub cert_info: String,
+    #[serde(default)]
+    pub is_store_app: bool,
+    #[serde(default = "default_true")]
+    pub is_registered: bool,
+    #[serde(default)]
+    pub registry_path: String,
+    #[serde(default)]
+    pub uninstall_string: String,
+    #[serde(default)]
+    pub quiet_uninstall_string: String,
+    #[serde(default)]
+    pub arch: String,
     pub icon_base64: String,
 }
 
 fn default_category() -> String {
     "apps".to_string()
+}
+
+fn default_cert_status() -> String {
+    "none".to_string()
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[allow(dead_code)]

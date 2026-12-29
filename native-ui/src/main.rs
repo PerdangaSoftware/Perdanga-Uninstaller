@@ -24,16 +24,18 @@ use settings::load_settings;
 use state::{
     create_dpi_font, create_owner_button, delete_font_if_valid, get_window_dpi,
     post_string_message, scale, to_wide, AppState, CategoryFilter, EM_SETCUEBANNER, HDN_ENDDRAG,
-    HDN_ENDTRACKW, ID_LISTVIEW, ID_REFRESH, ID_SEARCH, ID_SEARCH_CLEAR, ID_STATUS, ID_TAB_ALL,
+    HDN_ENDTRACKW, ID_LEGEND, ID_LISTVIEW, ID_REFRESH, ID_SEARCH, ID_SEARCH_CLEAR, ID_STATUS,
+    ID_TAB_ALL,
     ID_TAB_APPS, ID_TAB_COMPONENTS, ID_TAB_DRIVERS, ID_TAB_WINDOWS, ID_UNINSTALL, LVM_GETHEADER,
     MAIN_STATE, TIMER_PROGRESS, WM_APP_APPS_LOADED, WM_APP_PROGRESS,
 };
 use std::sync::Arc;
 use theme::{
     apply_dark_listview_theme, draw_button, draw_header_cell, draw_indeterminate_progress,
-    draw_rounded_card, draw_search_icon, enable_dark_title_bar, install_header_dark_subclass,
-    ButtonStyle, COLOR_BG, COLOR_BORDER, COLOR_BORDER_SUB, COLOR_CARD, COLOR_INPUT, COLOR_ROW_ALT,
-    COLOR_ROW_SELECTED, COLOR_ROW_SELECTED_UNFOCUSED, COLOR_TEXT, COLOR_TEXT_MUTED,
+    draw_rounded_card, draw_row_accent_bar, draw_search_icon, enable_dark_title_bar,
+    install_header_dark_subclass, row_highlight_colors, show_color_legend_popup, ButtonStyle,
+    COLOR_BG, COLOR_BORDER, COLOR_BORDER_SUB, COLOR_CARD, COLOR_INPUT, COLOR_ROW_SELECTED,
+    COLOR_ROW_SELECTED_UNFOCUSED, COLOR_TEXT, COLOR_TEXT_MUTED,
 };
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -42,8 +44,9 @@ use windows::Win32::Graphics::Gdi::{
     SetTextColor, HBRUSH, HFONT, HGDIOBJ, PAINTSTRUCT,
 };
 use windows::Win32::UI::Controls::{
-    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDIS_SELECTED, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW,
-    CDRF_SKIPDEFAULT, DRAWITEMSTRUCT, ICC_LISTVIEW_CLASSES,
+    CDDS_ITEMPOSTPAINT, CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDIS_SELECTED, CDRF_DODEFAULT,
+    CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT, DRAWITEMSTRUCT,
+    ICC_LISTVIEW_CLASSES,
     ICC_PROGRESS_CLASS, ICC_STANDARD_CLASSES, ICC_TREEVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
     ImageList_Destroy, LVM_GETITEMSTATE, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETIMAGELIST,
     LVN_COLUMNCLICK, LVN_ITEMCHANGED, LVN_KEYDOWN, LVSIL_SMALL, LVS_EX_DOUBLEBUFFER,
@@ -373,6 +376,7 @@ unsafe extern "system" fn main_wnd_proc(
             .unwrap();
             SendMessageW(hwnd_status, WM_SETFONT, Some(WPARAM(font_small.0 as usize)), Some(LPARAM(1)));
 
+            let hwnd_legend = create_owner_button(hwnd, ID_LEGEND, "Legend", font_semibold);
             let hwnd_refresh = create_owner_button(hwnd, ID_REFRESH, "Refresh", font_semibold);
             let hwnd_uninstall = create_owner_button(hwnd, ID_UNINSTALL, "Uninstall", font_semibold);
             let _ = EnableWindow(hwnd_uninstall, false);
@@ -391,6 +395,7 @@ unsafe extern "system" fn main_wnd_proc(
                 hwnd_list,
                 hwnd_header,
                 hwnd_status,
+                hwnd_legend,
                 hwnd_refresh,
                 hwnd_uninstall,
                 hwnd_modal: None,
@@ -490,6 +495,7 @@ unsafe extern "system" fn main_wnd_proc(
                             ID_TAB_COMPONENTS => (ButtonStyle::NavTab { active: state.category == CategoryFilter::Components }, COLOR_BG),
                             ID_TAB_ALL => (ButtonStyle::NavTab { active: state.category == CategoryFilter::All }, COLOR_BG),
                             ID_SEARCH_CLEAR => (ButtonStyle::Subtle, COLOR_INPUT),
+                            ID_LEGEND => (ButtonStyle::Subtle, COLOR_BG),
                             ID_UNINSTALL => (ButtonStyle::Primary, COLOR_BG),
                             _ => (ButtonStyle::Action, COLOR_BG),
                         };
@@ -553,6 +559,7 @@ unsafe extern "system" fn main_wnd_proc(
                             state.hwnd_tab_components,
                             state.hwnd_tab_all,
                             state.hwnd_search_clear,
+                            state.hwnd_legend,
                             state.hwnd_refresh,
                             state.hwnd_uninstall,
                         ] {
@@ -586,6 +593,16 @@ unsafe extern "system" fn main_wnd_proc(
             let id = wparam.0 & 0xFFFF;
             let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
             match id {
+                ID_LEGEND => {
+                    let info = MAIN_STATE.with(|cell| {
+                        cell.borrow().as_ref().map(|s| {
+                            (s.hwnd_legend, s.font_semibold, s.font_small, s.dpi)
+                        })
+                    });
+                    if let Some((btn, f_semi, f_small, dpi)) = info {
+                        show_color_legend_popup(hwnd, btn, f_semi, f_small, dpi);
+                    }
+                }
                 ID_REFRESH => start_load_apps(),
                 ID_UNINSTALL => uninstall_selected_rows(hwnd, false),
                 ID_SEARCH_CLEAR => {
@@ -672,6 +689,7 @@ unsafe extern "system" fn main_wnd_proc(
                         CDDS_PREPAINT => return LRESULT(CDRF_NOTIFYITEMDRAW as isize),
                         CDDS_ITEMPREPAINT => {
                             let row = lvcd.nmcd.dwItemSpec;
+                            let app_idx = lvcd.nmcd.lItemlParam.0 as usize;
                             let is_selected = (SendMessageW(
                                 nmhdr.hwndFrom,
                                 LVM_GETITEMSTATE,
@@ -684,17 +702,64 @@ unsafe extern "system" fn main_wnd_proc(
                             lvcd.nmcd.uItemState &= !CDIS_SELECTED;
                             let focused = GetFocus() == nmhdr.hwndFrom;
                             lvcd.clrText = COLOR_TEXT;
+
+                            let (tint_bg, has_accent) = MAIN_STATE.with(|cell| {
+                                cell.try_borrow()
+                                    .ok()
+                                    .and_then(|g| {
+                                        let state = g.as_ref()?;
+                                        let app = state.apps.get(app_idx).or_else(|| {
+                                            state.visible_indices.get(row).and_then(|&i| state.apps.get(i))
+                                        })?;
+                                        let (bg, accent) = row_highlight_colors(
+                                            &app.cert_status,
+                                            app.is_store_app,
+                                            app.is_registered,
+                                            app.uninstall_possible,
+                                            row % 2 == 1,
+                                        );
+                                        Some((bg, accent.is_some()))
+                                    })
+                                    .unwrap_or_else(|| (row_highlight_colors("none", false, true, true, row % 2 == 1).0, false))
+                            });
+
                             lvcd.clrTextBk = if is_selected {
                                 if focused {
                                     COLOR_ROW_SELECTED
                                 } else {
                                     COLOR_ROW_SELECTED_UNFOCUSED
                                 }
-                            } else if row % 2 == 1 {
-                                COLOR_ROW_ALT
                             } else {
-                                COLOR_CARD
+                                tint_bg
                             };
+                            return LRESULT(if has_accent {
+                                (CDRF_DODEFAULT | CDRF_NOTIFYPOSTPAINT) as isize
+                            } else {
+                                CDRF_DODEFAULT as isize
+                            });
+                        }
+                        CDDS_ITEMPOSTPAINT => {
+                            let row = lvcd.nmcd.dwItemSpec;
+                            let app_idx = lvcd.nmcd.lItemlParam.0 as usize;
+                            let info = MAIN_STATE.with(|cell| {
+                                cell.try_borrow().ok().and_then(|g| {
+                                    let state = g.as_ref()?;
+                                    let app = state.apps.get(app_idx).or_else(|| {
+                                        state.visible_indices.get(row).and_then(|&i| state.apps.get(i))
+                                    })?;
+                                    let (_, accent) = row_highlight_colors(
+                                        &app.cert_status,
+                                        app.is_store_app,
+                                        app.is_registered,
+                                        app.uninstall_possible,
+                                        row % 2 == 1,
+                                    );
+                                    accent.map(|c| (c, state.dpi))
+                                })
+                            });
+                            if let Some((accent, dpi)) = info {
+                                draw_row_accent_bar(lvcd.nmcd.hdc, lvcd.nmcd.rc, accent, dpi);
+                            }
                             return LRESULT(CDRF_DODEFAULT as isize);
                         }
                         _ => return LRESULT(CDRF_DODEFAULT as isize),

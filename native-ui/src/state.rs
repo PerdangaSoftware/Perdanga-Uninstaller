@@ -28,10 +28,12 @@ pub const ID_LISTVIEW: usize = 107;
 pub const ID_REFRESH: usize = 108;
 pub const ID_UNINSTALL: usize = 109;
 pub const ID_STATUS: usize = 110;
+pub const ID_LEGEND: usize = 112;
 
 pub const ID_CTX_UNINSTALL: u32 = 201;
 pub const ID_CTX_QUIET_UNINSTALL: u32 = 202;
 pub const ID_CTX_LOCATION: u32 = 203;
+pub const ID_CTX_PROPERTIES: u32 = 206;
 
 pub const ID_MODAL_TITLE: usize = 300;
 pub const ID_MODAL_STATUS: usize = 301;
@@ -111,6 +113,7 @@ pub struct AppState {
     pub hwnd_list: HWND,
     pub hwnd_header: HWND,
     pub hwnd_status: HWND,
+    pub hwnd_legend: HWND,
     pub hwnd_refresh: HWND,
     pub hwnd_uninstall: HWND,
     pub hwnd_modal: Option<HWND>,

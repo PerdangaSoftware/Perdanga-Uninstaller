@@ -29,6 +29,14 @@ namespace PerdangaBridge
         public bool UninstallPossible { get; set; }
         public bool QuietUninstallPossible { get; set; }
         public string Category { get; set; } = "apps";
+        public string CertStatus { get; set; } = "none";
+        public string CertInfo { get; set; } = string.Empty;
+        public bool IsStoreApp { get; set; }
+        public bool IsRegistered { get; set; } = true;
+        public string RegistryPath { get; set; } = string.Empty;
+        public string UninstallString { get; set; } = string.Empty;
+        public string QuietUninstallString { get; set; } = string.Empty;
+        public string Arch { get; set; } = string.Empty;
         public string IconBase64 { get; set; } = string.Empty;
     }
 
