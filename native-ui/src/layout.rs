@@ -47,9 +47,8 @@ pub unsafe fn layout_main_window(hwnd: HWND) {
 
         let btn_w_uninstall = scale(136, dpi);
         let btn_w_refresh = scale(104, dpi);
-        let btn_w_legend = scale(76, dpi);
         let gap = scale(10, dpi);
-        let right_controls_w = btn_w_uninstall + btn_w_refresh + btn_w_legend + gap * 2;
+        let right_controls_w = btn_w_uninstall + btn_w_refresh + gap;
         let status_w = (width - pad * 2 - right_controls_w - scale(16, dpi)).max(scale(160, dpi));
 
         state.search_rect = RECT {
@@ -93,7 +92,6 @@ pub unsafe fn layout_main_window(hwnd: HWND) {
             card_h,
             footer_y,
             status_w,
-            btn_w_legend,
             btn_w_refresh,
             btn_w_uninstall,
             gap,
@@ -106,7 +104,6 @@ pub unsafe fn layout_main_window(hwnd: HWND) {
             state.hwnd_search_clear,
             state.hwnd_list,
             state.hwnd_status,
-            state.hwnd_legend,
             state.hwnd_refresh,
             state.hwnd_uninstall,
         ))
@@ -132,7 +129,6 @@ pub unsafe fn layout_main_window(hwnd: HWND) {
         card_h,
         footer_y,
         status_w,
-        btn_w_legend,
         btn_w_refresh,
         btn_w_uninstall,
         gap,
@@ -145,7 +141,6 @@ pub unsafe fn layout_main_window(hwnd: HWND) {
         hwnd_search_clear,
         hwnd_list,
         hwnd_status,
-        hwnd_legend,
         hwnd_refresh,
         hwnd_uninstall,
     )) = handles
@@ -212,13 +207,10 @@ pub unsafe fn layout_main_window(hwnd: HWND) {
         let btn_y = footer_y + scale(2, dpi);
         let x_uninstall = width - pad - btn_w_uninstall;
         let x_refresh = x_uninstall - gap - btn_w_refresh;
-        let x_legend = x_refresh - gap - btn_w_legend;
 
-        let _ = SetWindowPos(hwnd_legend, None, x_legend, btn_y, btn_w_legend, btn_h, SWP_NOZORDER | SWP_NOCOPYBITS);
         let _ = SetWindowPos(hwnd_refresh, None, x_refresh, btn_y, btn_w_refresh, btn_h, SWP_NOZORDER | SWP_NOCOPYBITS);
         let _ = SetWindowPos(hwnd_uninstall, None, x_uninstall, btn_y, btn_w_uninstall, btn_h, SWP_NOZORDER | SWP_NOCOPYBITS);
         let _ = InvalidateRect(Some(hwnd_status), None, true);
-        let _ = InvalidateRect(Some(hwnd_legend), None, false);
         let _ = InvalidateRect(Some(hwnd_refresh), None, false);
         let _ = InvalidateRect(Some(hwnd_uninstall), None, false);
 
