@@ -225,6 +225,48 @@ namespace PerdangaBridge
             AssertEq("apps", BridgeWorker.ClassifyAppCategory(
                 "Mozilla Firefox", "Mozilla", @"C:\Program Files\Mozilla Firefox", "", UninstallerType.Unknown, false, false, false),
                 "regular app");
+            AssertEq("apps", BridgeWorker.ClassifyAppCategory(
+                "Battle.net", "Blizzard Entertainment", @"C:\Program Files (x86)\Battle.net", "", UninstallerType.Unknown, false, false, false),
+                "battle.net must not match .NET");
+            AssertEq("components", BridgeWorker.ClassifyAppCategory(
+                "Microsoft Windows Desktop Runtime - 8.0.34 (x64)", "Microsoft Corporation", "", "", UninstallerType.Msiexec, false, false, false),
+                "windows desktop runtime is component");
+            AssertEq("components", BridgeWorker.ClassifyAppCategory(
+                "Microsoft .NET SDK 8.0.400", "Microsoft Corporation", "", "", UninstallerType.Msiexec, false, false, false),
+                ".NET SDK token is component");
+            AssertEq("drivers", BridgeWorker.ClassifyAppCategory(
+                "AMD Radeon Software", "Advanced Micro Devices Inc.", "", "", UninstallerType.StoreApp, false, false, false),
+                "store hardware driver panel");
+            AssertEq("drivers", BridgeWorker.ClassifyAppCategory(
+                "Realtek Audio Control", "Realtek Semiconductor Corp", "", "", UninstallerType.StoreApp, false, false, false),
+                "realtek audio control store app");
+            AssertEq("drivers", BridgeWorker.ClassifyAppCategory(
+                "AMD Software", "Advanced Micro Devices, Inc.", "", "", UninstallerType.Unknown, false, false, false),
+                "amd software driver suite");
+            AssertEq("apps", BridgeWorker.ClassifyAppCategory(
+                "GigabyteControlCenter", "GIGABYTE", "", "", UninstallerType.StoreApp, false, false, false),
+                "third-party store app is app not windows");
+            AssertEq("components", BridgeWorker.ClassifyAppCategory(
+                "GBT_Dynamic_Lighting_Lib_UC 25.07.21.01", "GIGABYTE", "", "", UninstallerType.Unknown, false, false, false),
+                "hardware support library is component");
+            AssertEq("components", BridgeWorker.ClassifyAppCategory(
+                "GBT_RGB_Sync_Control 26.08.31.01", "GIGABYTE", "", "", UninstallerType.Unknown, false, false, false),
+                "gbt module is component");
+            AssertEq("components", BridgeWorker.ClassifyAppCategory(
+                "GIGABYTE Performance Library", "GIGABYTE", "", "", UninstallerType.Unknown, false, false, false),
+                "gigabyte library is component");
+            AssertEq("components", BridgeWorker.ClassifyAppCategory(
+                "GIGABYTE Installer", "GIGA-BYTE TECHNOLOGY CO., LTD.", "", "", UninstallerType.Unknown, false, false, false),
+                "gigabyte installer is component");
+            AssertEq("apps", BridgeWorker.ClassifyAppCategory(
+                "GIGABYTE Control Center 26.08.28.01", "GIGABYTE", "", "", UninstallerType.Unknown, false, false, false),
+                "gigabyte control center stays in apps");
+            if (BridgeWorker.ShouldIncludeInUi("Microsoft® Windows® Operating System", "Microsoft Corporation", UninstallerType.Unknown, false, false, false))
+                throw new InvalidOperationException("Windows OS entry with trademark symbols must be hidden");
+            if (BridgeWorker.ShouldIncludeInUi("WinAppRuntime.Main.1.8", "Microsoft Corporation", UninstallerType.StoreApp, false, false, false))
+                throw new InvalidOperationException("WinAppRuntime must be hidden");
+            if (BridgeWorker.ShouldIncludeInUi("WinRAR", "win.rar GmbH", UninstallerType.StoreApp, false, false, false))
+                throw new InvalidOperationException("WinRAR shell extension store package must be hidden");
 
             var worker = new BridgeWorker((_, _, _) => { });
             var pingRes = worker.HandleCommand(new BridgeRequest { Id = "1", Cmd = "ping" });

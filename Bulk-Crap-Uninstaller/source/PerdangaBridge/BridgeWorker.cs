@@ -1157,15 +1157,25 @@ namespace PerdangaBridge
             @"^[A-Z0-9]{2,10}_\d+(_\d+)+(_(32|64|x86|x64|arm64))?$",
             RegexOptions.Compiled);
 
+        private static readonly Regex DotNetTokenRegex = new(
+            @"(^|[\s\-_/\\])(\.NET|ASP\.NET)($|[\s\-_/\\0-9])",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
         private static readonly string[] HardwareVendors =
         {
             "Intel", "NVIDIA", "Advanced Micro Devices", "AMD", "Realtek",
             "Qualcomm", "Broadcom", "MediaTek", "Synaptics", "ELAN",
-            "DisplayLink", "Rivet Networks", "Killer", "Nahimic",
+            "DisplayLink", "Rivet Networks", "Killer", "Nahimic", "DTS",
             "Logitech", "Razer", "Corsair", "SteelSeries", "ASUSTeK",
             "Gigabyte", "Micro-Star", "Hewlett-Packard", "HP Inc.",
             "Dell", "Lenovo", "Brother", "Canon", "Epson", "Wacom"
         };
+
+        private static bool IsMicrosoftPublisher(string publisher) =>
+            ContainsAny(publisher, "Microsoft", "Корпорация Майкрософт");
+
+        private static string NormalizeDisplayName(string name) =>
+            name.Replace("®", string.Empty).Replace("™", string.Empty).Trim();
 
         internal static bool ShouldIncludeInUi(ApplicationUninstallerEntry entry)
         {
@@ -1197,16 +1207,29 @@ namespace PerdangaBridge
                 || kind == UninstallerType.SdbInst)
                 return false;
 
-            if (ContainsAny(publisher, "Adobe") && AdobeInternalComponentRegex.IsMatch(name.Trim()))
+            var normalizedName = NormalizeDisplayName(name);
+
+            if (ContainsAny(publisher, "Adobe") && AdobeInternalComponentRegex.IsMatch(normalizedName))
                 return false;
 
-            if (kind == UninstallerType.StoreApp
-                && ContainsAny(name,
-                    "VCLibs", "UI.Xaml", "NET.Native", "WindowsAppRuntime",
-                    "Services.Store.Engagement", "DirectXRuntime", "Advertising.Xaml"))
-                return false;
+            if (kind == UninstallerType.StoreApp)
+            {
+                if (ContainsAny(normalizedName,
+                        "VCLibs", "UI.Xaml", "NET.Native", "WindowsAppRuntime", "WinAppRuntime",
+                        "Services.Store.Engagement", "DirectXRuntime", "Advertising.Xaml",
+                        "Widgets Platform Runtime", "Store Experience Host", "Start Experiences App",
+                        "Xbox Identity Provider", "Xbox TCUI",
+                        "Windows Application Compatibility Enhancements",
+                        "Windows Package Manager Source", "Ink Handwriting Recognition",
+                        "Local Experience Pack", "Пакет локализованного интерфейса",
+                        "ShellEx Package"))
+                    return false;
 
-            if (string.Equals(name.Trim(), "Microsoft Windows Operating System", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(normalizedName, "WinRAR", StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+
+            if (string.Equals(normalizedName, "Microsoft Windows Operating System", StringComparison.OrdinalIgnoreCase))
                 return false;
 
             return true;
@@ -1235,32 +1258,35 @@ namespace PerdangaBridge
             bool isUpdate,
             bool isProtected)
         {
-            if (ContainsAny(publisher, "Adobe") && AdobeInternalComponentRegex.IsMatch(name.Trim()))
+            var normalizedName = NormalizeDisplayName(name);
+
+            if (ContainsAny(publisher, "Adobe") && AdobeInternalComponentRegex.IsMatch(normalizedName))
             {
                 return "components";
             }
 
             if (kind != UninstallerType.Steam
                 && kind != UninstallerType.Oculus
-                && kind != UninstallerType.StoreApp
                 && kind != UninstallerType.WindowsFeature
                 && kind != UninstallerType.WindowsUpdate)
             {
-                var isOdbcOrDbDriver = ContainsAny(name, "ODBC", "JDBC", "OLE DB", "Driver Booster", "Driver Easy", "DriverPack", "Driver Genius");
+                var isOdbcOrDbDriver = ContainsAny(normalizedName, "ODBC", "JDBC", "OLE DB", "Driver Booster", "Driver Easy", "DriverPack", "Driver Genius");
                 if (!isOdbcOrDbDriver)
                 {
                     var hasDriverPathOrTool = ContainsAny(location, "DriverStore", "\\drivers\\", "\\Driver\\")
                         || ContainsAny(uninstall, "DriverStore", "pnputil", "dpinst", "setupdrv");
 
-                    var hasHardwareDriverName = ContainsAny(name,
+                    var hasHardwareDriverName = ContainsAny(normalizedName,
                         "Chipset", "HD Audio", "PhysX", "Management Engine",
                         "Rapid Storage", "Ethernet Controller", "LAN Driver",
                         "Wireless Bluetooth", "Audio Driver", "Graphics Driver",
                         "Display Driver", "Vulkan Run Time", "Touchpad Driver",
-                        "Fingerprint Driver", "Card Reader Driver", "Wi-Fi Driver");
+                        "Fingerprint Driver", "Card Reader Driver", "Wi-Fi Driver",
+                        "AMD Software", "AMD Install Manager", "Radeon Software",
+                        "Audio Control", "Sound Unbound", "Device Control Service");
 
                     var isHardwareVendorDriver = ContainsAny(publisher, HardwareVendors)
-                        && ContainsAny(name, "Driver", "Драйвер", "Touchpad", "Fingerprint", "Card Reader", "Audio", "Bluetooth", "Wireless");
+                        && ContainsAny(normalizedName, "Driver", "Драйвер", "Touchpad", "Fingerprint", "Card Reader", "Audio", "Bluetooth", "Wireless");
 
                     if (hasDriverPathOrTool || hasHardwareDriverName || isHardwareVendorDriver)
                     {
@@ -1269,23 +1295,33 @@ namespace PerdangaBridge
                 }
             }
 
-            if (kind == UninstallerType.StoreApp)
+            if (kind == UninstallerType.StoreApp && IsMicrosoftPublisher(publisher))
             {
                 return "windows";
             }
 
-            if (ContainsAny(publisher, "Microsoft")
-                && (name.StartsWith("vs_", StringComparison.OrdinalIgnoreCase)
-                    || name.StartsWith("vcpp_", StringComparison.OrdinalIgnoreCase)
-                    || name.StartsWith("icecap_", StringComparison.OrdinalIgnoreCase)))
+            if (IsMicrosoftPublisher(publisher)
+                && (normalizedName.StartsWith("vs_", StringComparison.OrdinalIgnoreCase)
+                    || normalizedName.StartsWith("vcpp_", StringComparison.OrdinalIgnoreCase)
+                    || normalizedName.StartsWith("icecap_", StringComparison.OrdinalIgnoreCase)))
             {
                 return "components";
             }
 
-            if (ContainsAny(name,
-                    "Visual C++", ".NET", "ASP.NET", "WebView", "DirectX",
-                    "Windows SDK", "SDK", "Windows App Runtime", "XNA", "Silverlight",
-                    "GameInput", "Update for", "Windows Subsystem", "App Installer"))
+            if (ContainsAny(publisher, "Gigabyte", "GIGA-BYTE")
+                && (normalizedName.StartsWith("GBT_", StringComparison.OrdinalIgnoreCase)
+                    || ContainsAny(normalizedName, "Library", "Installer", "Firmware Update Tool")))
+            {
+                return "components";
+            }
+
+            if (DotNetTokenRegex.IsMatch(normalizedName)
+                || ContainsAny(normalizedName,
+                    "Visual C++", "Windows Desktop Runtime", "Desktop Runtime",
+                    "WebView", "DirectX", "Windows SDK", "SDK",
+                    "Windows App Runtime", "XNA", "Silverlight",
+                    "GameInput", "Update for", "Windows Subsystem", "App Installer",
+                    "Maintenance Service", "Xbox Service"))
             {
                 return "components";
             }
